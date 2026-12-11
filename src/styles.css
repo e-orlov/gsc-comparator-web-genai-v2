@@ -27,7 +27,8 @@ button.primary { background: var(--web); color: #fff; border-color: var(--web); 
 .progress { position: relative; height: 22px; background: #e9edf3; border-radius: 6px; overflow: hidden; margin-bottom: 10px; }
 .progress div { height: 100%; background: #bcd0ee; transition: width .2s; }
 .progress span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; }
-.kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+.kpi.impressions, .kpi.ctr { grid-column: span 2; }
 .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 .kpi-title { font-size: 12px; color: var(--muted); }
 .kpi-value { font-size: 24px; font-weight: 600; margin: 2px 0; }
@@ -41,9 +42,10 @@ button.primary { background: var(--web); color: #fff; border-color: var(--web); 
 @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, 1fr); } .charts { grid-template-columns: 1fr; } }
 
 .card.wide { grid-column: 1 / -1; }
-.ctr-row { display: flex; align-items: baseline; gap: 8px; font-size: 13px; margin-top: 3px; }
-.ctr-row .muted { flex: 1; }
-.ctr-row b { font-size: 16px; }
+.source-row { display: flex; align-items: baseline; gap: 10px; font-size: 13px; margin-top: 3px; }
+.source-row .muted { flex: 1; }
+.source-row b { font-size: 16px; }
+.source-row .up, .source-row .down { min-width: 66px; text-align: right; }
 .chart.small { height: 190px; }
 .panel-title { font-size: 12px; color: var(--muted); margin: 8px 0 0 4px; }
 .legend { display: flex; gap: 14px; margin: 2px 0 4px 4px; }
@@ -140,3 +142,12 @@ table.mig th:nth-child(2), table.mig td:nth-child(2) { text-align: left; }
 .day-box .was { color: var(--muted); }
 .day-box .item { display: flex; align-items: flex-start; }
 .day-box .item svg { flex-shrink: 0; margin-top: 3px; }
+
+/* the metric colours of the Search Console performance report */
+.kpi.clicks, .kpi.impressions, .kpi.ctr { border-color: transparent; color: #fff; }
+.kpi.clicks { background: #4285f4; }
+.kpi.impressions { background: #5e35b1; }
+.kpi.ctr { background: #00897b; }
+.kpi.clicks .kpi-title, .kpi.impressions .kpi-title, .kpi.ctr .kpi-title, .kpi.clicks .muted, .kpi.impressions .muted, .kpi.ctr .muted { color: rgba(255, 255, 255, .9); }
+.kpi.clicks .up, .kpi.clicks .down, .kpi.impressions .up, .kpi.impressions .down, .kpi.ctr .up, .kpi.ctr .down { color: #fff; font-weight: 600; }
+

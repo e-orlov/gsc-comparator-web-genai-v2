@@ -1,4 +1,4 @@
-import { createStore, get, set } from 'idb-keyval';
+import { clear, createStore, get, set } from 'idb-keyval';
 import { AI_START, addDays, diffDays, lastFinalDate, maxDate, minDate } from '../lib/dates';
 import { queryAll, type Scope, type SearchType } from './api';
 
@@ -14,6 +14,7 @@ export interface Raw {
 type Kind = 'page' | 'date';
 
 const store = createStore('gsc-cache', 'chunks');
+export const clearCache = () => clear(store);
 const ANCHOR = '2025-01-01';
 const CHUNK_DAYS = 14;
 const CONCURRENCY = 4;

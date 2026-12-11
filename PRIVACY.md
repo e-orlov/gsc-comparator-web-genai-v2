@@ -28,13 +28,13 @@ The developer receives no data. There is no server, no analytics and no advertis
 
 - Loaded performance data, as a cache, so that it does not have to be requested again.
 - Your filter settings, including the selected properties.
-- The access token. In the extension Chrome keeps and renews it. In the local web page it is kept until you close the tab and expires after about an hour.
+- The access token, until you close the tab. It expires after about an hour. In the extension Chrome may also keep and renew it for the account of the Chrome profile.
 
 A CSV file is saved to your downloads folder only when you export it.
 
 ## Removing your data
 
-Remove the extension in `chrome://extensions` and Chrome deletes what it stored. You can withdraw the Google access at any time at https://myaccount.google.com/permissions.
+"Sign out" removes the access token and the cached Search Console data from your browser. Remove the extension in `chrome://extensions` and Chrome deletes what it stored. You can withdraw the Google access at any time at https://myaccount.google.com/permissions.
 
 ## Limited use
 

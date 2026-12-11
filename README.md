@@ -42,7 +42,7 @@ The tool signs you in with an OAuth client of your own Google Cloud project. Ena
 4. In `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select `dist-extension`.
 5. Click the extension's icon, then **Sign in with Google**.
 
-Chrome signs you in with the Google account connected to the Chrome profile and keeps the access fresh. If your Search Console account is a different one, add it to Chrome or use a separate profile.
+If you sign in with the Google account of the Chrome profile, Chrome keeps the access fresh. With another account the sign-in lasts about an hour and has to be repeated in a new tab.
 
 While the OAuth app is in testing mode, only the test users listed in it can sign in.
 

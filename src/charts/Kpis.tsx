@@ -16,7 +16,7 @@ function delta(cur: number | null, prev: number | null | undefined, pct: boolean
 
 function Card(p: { title: string; value: string; d: ReturnType<typeof delta>; note?: string }) {
   return (
-    <div className="kpi">
+    <div className="kpi clicks">
       <div className="kpi-title">{p.title}</div>
       <div className="kpi-value">{p.value}</div>
       <div className="kpi-foot">
@@ -27,27 +27,30 @@ function Card(p: { title: string; value: string; d: ReturnType<typeof delta>; no
   );
 }
 
-function ctrs(t: Totals) {
-  return [
-    { name: 'Web', v: ratio(t.wc, t.wi) },
-    { name: 'GenAI', v: ratio(t.ac, t.ai) },
-    { name: 'Web − GenAI', v: ratio(t.wc - t.ac, t.wi - t.ai) },
-  ];
-}
+const NAMES = ['Web', 'GenAI', 'Web − GenAI'];
+const impressions = (t: Totals): (number | null)[] => [t.wi, t.ai, t.wi - t.ai];
+const ctrs = (t: Totals): (number | null)[] => [ratio(t.wc, t.wi), ratio(t.ac, t.ai), ratio(t.wc - t.ac, t.wi - t.ai)];
 
-function CtrCard({ cur, prev }: Props) {
-  const now = ctrs(cur);
-  const before = prev ? ctrs(prev) : null;
+/** One metric with a line for each source, in the metric's Search Console colour. */
+function SourcesCard(p: {
+  kind: 'impressions' | 'ctr';
+  title: string;
+  now: (number | null)[];
+  before: (number | null)[] | null;
+  format: (v: number | null) => string;
+}) {
   return (
-    <div className="kpi">
-      <div className="kpi-title">CTR (clicks / impressions)</div>
-      {now.map((r, i) => {
-        const d = before && r.v !== null && before[i].v !== null ? (r.v - before[i].v!) * 100 : null;
+    <div className={`kpi ${p.kind}`}>
+      <div className="kpi-title">{p.title}</div>
+      {p.now.map((v, i) => {
+        // a CTR changes by percentage points, impressions by percent
+        const d = p.before ? delta(v, p.before[i], p.kind === 'ctr') : null;
+        const text = d && p.kind === 'ctr' ? (d.up >= 0 ? '+' : '') + (d.up * 100).toFixed(2) + ' pp' : d?.text;
         return (
-          <div className="ctr-row" key={r.name}>
-            <span className="muted">{r.name}</span>
-            <b>{fmtPct(r.v, 2)}</b>
-            {d !== null && <span className={d >= 0 ? 'up' : 'down'}>{(d >= 0 ? '+' : '') + d.toFixed(2)} pp</span>}
+          <div className={`${p.kind}-row source-row`} key={NAMES[i]}>
+            <span className="muted">{NAMES[i]}</span>
+            <b>{p.format(v)}</b>
+            {d && <span className={d.up >= 0 ? 'up' : 'down'}>{text}</span>}
           </div>
         );
       })}
@@ -67,7 +70,8 @@ export function Kpis({ cur, prev }: Props) {
       <Card title="GenAI clicks" value={fmtInt(cur.ac)} d={delta(cur.ac, prev?.ac, false)} note={vs} />
       <Card title="Web − GenAI clicks" value={fmtInt(cc)} d={delta(cc, pcc, false)} note={vs} />
       <Card title="GenAI share of clicks" value={fmtPct(share)} d={delta(share, pshare, true)} note={vs} />
-      <CtrCard cur={cur} prev={prev} />
+      <SourcesCard kind="impressions" title="Impressions" now={impressions(cur)} before={prev && impressions(prev)} format={fmtInt} />
+      <SourcesCard kind="ctr" title="CTR (clicks / impressions)" now={ctrs(cur)} before={prev && ctrs(prev)} format={(v) => fmtPct(v, 2)} />
     </div>
   );
 }

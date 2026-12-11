@@ -4,6 +4,7 @@ declare const chrome: {
   identity: {
     getAuthToken: (d: { interactive: boolean }) => Promise<{ token?: string }>;
     removeCachedAuthToken: (d: { token: string }) => Promise<void>;
+    clearAllCachedAuthTokens: () => Promise<void>;
   };
 };
 
@@ -15,3 +16,6 @@ export async function chromeToken(interactive: boolean): Promise<string> {
 }
 
 export const forgetChromeToken = (token: string) => chrome.identity.removeCachedAuthToken({ token });
+
+/** Forgets every token and the chosen account, so the next sign-in asks again. */
+export const forgetChromeAccount = () => chrome.identity.clearAllCachedAuthTokens();

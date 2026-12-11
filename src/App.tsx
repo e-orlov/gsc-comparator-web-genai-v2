@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AuthError, isSignedIn, restoreSession, signIn } from './gsc/auth';
+import { AuthError, isSignedIn, restoreSession, signIn, signOut } from './gsc/auth';
 import { listSites, type SearchType } from './gsc/api';
 import { dedupeProperties, label, type PropertyList } from './gsc/properties';
-import { loadRaw, type Raw } from './gsc/loader';
+import { clearCache, loadRaw, type Raw } from './gsc/loader';
 import { buildRows, mergeBuilt, type Built } from './model/rows';
 import {
   compileUrlFilter, dailyFromMap, dailySeries, filterRows, inSection, languageShare, pathLevel, sectionsOf, totalsFor, totalsFromMap, type UrlFilter, type UrlMode,
@@ -117,6 +117,24 @@ export default function App() {
   useEffect(() => {
     if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, compare, hidden, smoothing, levels, levelMode, unit, langChoice, selMode } satisfies Prefs));
   }, [sites, siteMode, type, range, compare, hidden, smoothing, levels, levelMode, unit, langChoice, selMode]);
+
+  /** Leaves the account: the token and everything loaded from Search Console are removed from this browser. */
+  const doSignOut = async () => {
+    run.current++; // a load that is still running must not put data back
+    setSigned(false);
+    setProps(null);
+    setParts(null);
+    setSelected([]);
+    setProgress(null);
+    setError(null);
+    cache.current.clear();
+    try {
+      await signOut();
+      await clearCache();
+    } catch (e) {
+      fail(e);
+    }
+  };
 
   // a token from earlier (page reload, or Chrome's own in the extension) starts the dashboard without a click
   useEffect(() => {
@@ -289,6 +307,7 @@ export default function App() {
         <div className="grow" />
         {DEMO && <span className="badge warn">DEMO DATA — synthetic, not from Search Console</span>}
         {!signed && <button className="primary" onClick={doSignIn}>Sign in with Google</button>}
+        {signed && !DEMO && <button onClick={doSignOut} title="Also removes the loaded data from this browser">Sign out</button>}
       </header>
 
       {error && <div className="banner err">{error}</div>}
