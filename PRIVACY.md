@@ -10,7 +10,7 @@ When you sign in with Google, you grant read-only access to Search Console (`htt
 
 - the list of Search Console properties your account can see;
 - their performance data: clicks, impressions, dates and page URLs, for Web and for generative AI features;
-- the access token Google issues for the session.
+- the access token Google issues.
 
 It does not see your password. It cannot change anything in Search Console.
 
@@ -20,7 +20,7 @@ The data is used only to draw the dashboard and to create a CSV file when you ch
 
 ## Where it goes
 
-Everything is processed in your browser. The tool sends requests to `accounts.google.com` to sign you in and to `www.googleapis.com` to read Search Console data, over HTTPS.
+Everything is processed in your browser. Sign-in is handled by Google (in the extension through Chrome, in the local web page through `accounts.google.com`). Search Console data is read from `www.googleapis.com`, over HTTPS.
 
 The developer receives no data. There is no server, no analytics and no advertising. Data is not sold, shared with third parties or used to determine creditworthiness or for lending.
 
@@ -28,7 +28,7 @@ The developer receives no data. There is no server, no analytics and no advertis
 
 - Loaded performance data, as a cache, so that it does not have to be requested again.
 - Your filter settings, including the selected properties.
-- The access token, until you close the tab. It expires after about an hour.
+- The access token. In the extension Chrome keeps and renews it. In the local web page it is kept until you close the tab and expires after about an hour.
 
 A CSV file is saved to your downloads folder only when you export it.
 

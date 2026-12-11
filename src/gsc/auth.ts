@@ -1,5 +1,6 @@
-// Google token flow: Google Identity Services on the web, chrome.identity in the extension build.
-import { extensionSignIn } from './extensionAuth';
+// Google sign-in: Google Identity Services on the web, Chrome's own token handling in the extension build.
+// The build mode is a constant, so each bundle contains only its own way.
+import { chromeToken, forgetChromeToken } from './extensionAuth';
 
 declare global {
   interface Window {
@@ -8,7 +9,8 @@ declare global {
 }
 
 const SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
-const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string;
+const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string; // web version only
+const EXTENSION = import.meta.env.MODE === 'extension';
 
 // The token is kept in sessionStorage: it survives a page reload, disappears when the tab is
 // closed and is useless after about an hour (Google's own expiry).
@@ -37,6 +39,7 @@ function saveToken(t: Token) {
 
 export class AuthError extends Error {}
 
+// web version: whether a stored token is still valid. In the extension see restoreSession().
 export const isSignedIn = () => !!token && token.exp > Date.now();
 
 function loadGsi(): Promise<void> {
@@ -55,17 +58,21 @@ const keep = (value: string, seconds: number) => saveToken({ value, exp: Date.no
 
 /** Must be called from a click handler so the popup is not blocked. */
 export async function signIn(): Promise<void> {
-  if (!CLIENT_ID) throw new AuthError('VITE_GOOGLE_CLIENT_ID is not set');
-  // decided at build time, so the extension bundle does not even contain the web sign-in script
   if (import.meta.env.MODE === 'extension') {
-    const t = await extensionSignIn(CLIENT_ID, SCOPE).catch((e) => {
-      throw new AuthError(e instanceof Error ? e.message : String(e));
+    await chromeToken(true).catch((e) => {
+      throw new AuthError(`Sign-in was not completed: ${e instanceof Error ? e.message : e}`);
     });
-    keep(t.value, t.seconds);
   } else await webSignIn();
 }
 
+/** True when the user can start without clicking "Sign in": a token from earlier is still there. */
+export async function restoreSession(): Promise<boolean> {
+  if (!EXTENSION) return isSignedIn();
+  return chromeToken(false).then(() => true, () => false);
+}
+
 async function webSignIn(): Promise<void> {
+  if (!CLIENT_ID) throw new AuthError('VITE_GOOGLE_CLIENT_ID is not set');
   await loadGsi();
   return new Promise((resolve, reject) => {
     const client = window.google.accounts.oauth2.initTokenClient({
@@ -82,11 +89,28 @@ async function webSignIn(): Promise<void> {
   });
 }
 
-export function getToken(): string {
+const EXPIRED = 'Session expired — sign in again';
+
+export async function getToken(): Promise<string> {
+  if (EXTENSION) {
+    return chromeToken(false).catch(() => {
+      throw new AuthError(EXPIRED);
+    });
+  }
   if (!token || token.exp <= Date.now()) {
-    token = null;
-    sessionStorage.removeItem(STORE_KEY);
-    throw new AuthError('Session expired — sign in again');
+    dropStored();
+    throw new AuthError(EXPIRED);
   }
   return token.value;
+}
+
+/** Google refused a token: forget it, so the next request gets a new one (extension) or asks to sign in (web). */
+export async function dropToken(value: string): Promise<void> {
+  if (EXTENSION) await forgetChromeToken(value);
+  else dropStored();
+}
+
+function dropStored() {
+  token = null;
+  sessionStorage.removeItem(STORE_KEY);
 }

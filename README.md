@@ -32,25 +32,25 @@ The screenshot shows made-up demo data.
 
 ## Build
 
-The tool signs you in with an OAuth client of your own Google Cloud project.
-
-1. In Google Cloud, enable the Search Console API and create an OAuth client of type **Web application**.
-2. Copy `.env.example` to `.env.local` and put the client ID there.
-3. `npm install`
+The tool signs you in with an OAuth client of your own Google Cloud project. Enable the Search Console API there, copy `.env.example` to `.env.local` and run `npm install`.
 
 ### As a Chrome extension
 
-1. `npm run build:extension`
-2. Add `https://<extension id>.chromiumapp.org/` to the client's authorized redirect URIs. Chrome shows the ID after the next step.
-3. In `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select `dist-extension`.
-4. Click the extension's icon, then **Sign in with Google**.
+1. In Google Cloud, create an OAuth client of type **Chrome Extension** for the extension's ID.
+2. Put its client ID into `VITE_EXTENSION_CLIENT_ID` in `.env.local`.
+3. `npm run build:extension`
+4. In `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select `dist-extension`.
+5. Click the extension's icon, then **Sign in with Google**.
+
+Chrome signs you in with the Google account connected to the Chrome profile and keeps the access fresh. If your Search Console account is a different one, add it to Chrome or use a separate profile.
 
 While the OAuth app is in testing mode, only the test users listed in it can sign in.
 
 ### As a local web page
 
-1. Add `http://localhost:5173` to the client's authorized JavaScript origins.
-2. `npm start`, then open http://localhost:5173
+1. In Google Cloud, create an OAuth client of type **Web application** with the authorized JavaScript origin `http://localhost:5173`.
+2. Put its client ID into `VITE_GOOGLE_CLIENT_ID` in `.env.local`.
+3. `npm start`, then open http://localhost:5173
 
 http://localhost:5173/?demo=1 shows the demo data without signing in.
 

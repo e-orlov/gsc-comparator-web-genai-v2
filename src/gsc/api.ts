@@ -1,4 +1,4 @@
-import { getToken } from './auth';
+import { dropToken, getToken } from './auth';
 
 const BASE = 'https://www.googleapis.com/webmasters/v3/sites';
 
@@ -19,12 +19,19 @@ export class GscError extends Error {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
+  let renewed = false;
   for (let attempt = 0; ; attempt++) {
+    const token = await getToken();
     const r = await fetch(url, {
       ...init,
-      headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     });
     if (r.ok) return r.json();
+    if (r.status === 401 && !renewed) {
+      renewed = true;
+      await dropToken(token);
+      continue;
+    }
     if ([429, 500, 502, 503].includes(r.status) && attempt < 4) {
       await sleep(600 * 2 ** attempt);
       continue;

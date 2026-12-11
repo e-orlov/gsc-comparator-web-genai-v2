@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AuthError, isSignedIn, signIn } from './gsc/auth';
+import { AuthError, isSignedIn, restoreSession, signIn } from './gsc/auth';
 import { listSites, type SearchType } from './gsc/api';
 import { dedupeProperties, label, type PropertyList } from './gsc/properties';
 import { loadRaw, type Raw } from './gsc/loader';
@@ -118,9 +118,9 @@ export default function App() {
     if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, compare, hidden, smoothing, levels, levelMode, unit, langChoice, selMode } satisfies Prefs));
   }, [sites, siteMode, type, range, compare, hidden, smoothing, levels, levelMode, unit, langChoice, selMode]);
 
-  // after a hot reload the token may still be in memory: skip the popup
+  // a token from earlier (page reload, or Chrome's own in the extension) starts the dashboard without a click
   useEffect(() => {
-    if (!DEMO && isSignedIn() && !props) loadProperties().catch(fail);
+    if (!DEMO && !props) restoreSession().then((ok) => (ok ? loadProperties() : undefined)).catch(fail);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // suggest ignoring a language prefix when it covers a noticeable part of the clicks; decided once per selection
