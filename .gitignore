@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-extension/
+*.zip
+store/
+
+# local settings, credentials and anything with real Search Console data
+.env.local
+.env.*.local
+.gsc/
+.claude/
+.mcp.json
+skills-lock.json
+etl/
+backup/
+INSTALL-EXTENSION.md

@@ -1,0 +1,68 @@
+// All dates are ISO "YYYY-MM-DD" strings. Search Console reports dates in Pacific time.
+export const AI_START = '2026-05-18'; // first day with generative AI data
+export const FINAL_LAG_DAYS = 3; // newest days are not final yet
+
+export const addDays = (d: string, n: number): string => {
+  const t = new Date(d + 'T00:00:00Z');
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+};
+
+export const diffDays = (a: string, b: string): number =>
+  Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+
+export const pacificToday = (): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
+
+export const lastFinalDate = (): string => addDays(pacificToday(), -FINAL_LAG_DAYS);
+
+export const minDate = (a: string, b: string) => (a < b ? a : b);
+export const maxDate = (a: string, b: string) => (a > b ? a : b);
+
+export function dateRange(start: string, end: string): string[] {
+  const out: string[] = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+export interface Period {
+  start: string;
+  end: string;
+}
+
+export const periodLength = (p: Period) => diffDays(p.start, p.end) + 1;
+
+export function previousPeriod(p: Period): Period {
+  const len = periodLength(p);
+  return { start: addDays(p.start, -len), end: addDays(p.start, -1) };
+}
+
+export const PRESETS = ['7d', '1m', '6m', '12m', '16m'] as const; // days or months
+export type Preset = (typeof PRESETS)[number];
+
+export const presetLabel = (p: Preset): string => {
+  const n = parseInt(p, 10);
+  return `${n} ${p.endsWith('d') ? 'day' : 'month'}${n > 1 ? 's' : ''}`;
+};
+
+/** The same day `n` months earlier, clamped to the end of a shorter month. */
+export function subMonths(d: string, n: number): string {
+  const t = new Date(d + 'T00:00:00Z');
+  const day = t.getUTCDate();
+  t.setUTCDate(1);
+  t.setUTCMonth(t.getUTCMonth() - n);
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(day, last));
+  return t.toISOString().slice(0, 10);
+}
+
+export function presetPeriod(p: Preset): Period {
+  const end = lastFinalDate();
+  const n = parseInt(p, 10);
+  return { start: addDays(p.endsWith('d') ? addDays(end, -n) : subMonths(end, n), 1), end };
+}
+
+/** Why a period cannot be shown, or null when generative AI data covers all of it. */
+export function periodProblem(p: Period): string | null {
+  return p.start < AI_START ? 'Not enough data yet: generative AI data starts on ' + AI_START : null;
+}

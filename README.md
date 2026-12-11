@@ -1,0 +1,77 @@
+# Organic vs GenAI for Google Search Console™
+
+An unofficial dashboard that compares Web (organic) and generative AI performance from Google Search Console: clicks, impressions and CTR, for one property or several. It runs as a Chrome extension or as a local web page. There is no server of its own.
+
+The screenshot shows made-up demo data.
+
+![Filters on the left, totals and daily charts on the right](docs/images/dashboard.png)
+
+## What it does
+
+- Totals and three daily charts for **Web**, **GenAI** and **Web − GenAI**.
+- Periods of 7 days, 1, 6, 12 or 16 months. A period becomes selectable once generative AI data covers it (it starts on 2026-05-18).
+- Comparison with the previous period, drawn on the charts.
+- Several properties, path levels, pages or whole sections: add them up, compare them side by side, or look at one only.
+- URL filter: begins with, contains, does not contain, is exactly, matches regex, doesn't match regex.
+- One vertical line through all three charts with the values of that day.
+- CSV export by URL, or by URL and day.
+
+## Reading the numbers
+
+- Web already includes generative AI. **Do not add the two numbers.** `Web − GenAI` is the Web figure with the AI figure subtracted.
+- Without a URL, level or page filter, totals and charts use the property totals, as Search Console shows them. With a filter they are summed from page data, which can differ from the property totals.
+- For very large properties the API returns only part of the page rows (at most 5,000 generative AI rows per day). The dashboard shows a warning then.
+- The newest three days are not final and are left out. Dates are Pacific time.
+- Queries are not available for generative AI data.
+
+## Requirements
+
+- Chrome 120 or newer on a desktop computer.
+- A Google account with access to a Search Console property that has generative AI data.
+- Node.js to build it.
+
+## Build
+
+The tool signs you in with an OAuth client of your own Google Cloud project.
+
+1. In Google Cloud, enable the Search Console API and create an OAuth client of type **Web application**.
+2. Copy `.env.example` to `.env.local` and put the client ID there.
+3. `npm install`
+
+### As a Chrome extension
+
+1. `npm run build:extension`
+2. Add `https://<extension id>.chromiumapp.org/` to the client's authorized redirect URIs. Chrome shows the ID after the next step.
+3. In `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select `dist-extension`.
+4. Click the extension's icon, then **Sign in with Google**.
+
+While the OAuth app is in testing mode, only the test users listed in it can sign in.
+
+### As a local web page
+
+1. Add `http://localhost:5173` to the client's authorized JavaScript origins.
+2. `npm start`, then open http://localhost:5173
+
+http://localhost:5173/?demo=1 shows the demo data without signing in.
+
+## Maintenance
+
+The generative AI data is requested from the Search Console API with `scope: "generativeAi"`. Google's API reference does not describe this parameter, so it can change without notice. The requests live in `src/gsc/api.ts` and `src/gsc/loader.ts`.
+
+| Folder or file | Content |
+|---|---|
+| `src/gsc` | Sign-in, API requests, cache |
+| `src/model` | Rows, filters, totals |
+| `src/charts` | Cards, charts, legend |
+| `src/App.tsx` | Filters and page |
+| `extension` | Manifest, icons and the toolbar button of the extension |
+
+## Privacy
+
+See the [privacy policy](PRIVACY.md).
+
+## License
+
+[MIT](LICENSE)
+
+Google Search Console is a trademark of Google LLC. Use of this trademark is subject to Google Permissions. This tool is not affiliated with or endorsed by Google.

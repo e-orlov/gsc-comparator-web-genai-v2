@@ -1,0 +1,449 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AuthError, isSignedIn, signIn } from './gsc/auth';
+import { listSites, type SearchType } from './gsc/api';
+import { dedupeProperties, label, type PropertyList } from './gsc/properties';
+import { loadRaw, type Raw } from './gsc/loader';
+import { buildRows, mergeBuilt, type Built } from './model/rows';
+import {
+  compileUrlFilter, dailyFromMap, dailySeries, filterRows, inSection, languageShare, pathLevel, sectionsOf, totalsFor, totalsFromMap, type UrlFilter, type UrlMode,
+} from './model/aggregate';
+import { AI_START, PRESETS, addDays, lastFinalDate, periodProblem, presetLabel, presetPeriod, previousPeriod, type Preset } from './lib/dates';
+import { makeDemoRaw } from './demo';
+import { Kpis } from './charts/Kpis';
+import { SERIES, type Group, type Metric } from './charts/TrendChart';
+import { URL_COLORS, fmtInt } from './charts/theme';
+import { TrendStack } from './charts/TrendStack';
+import { csvByDay, csvByUrl, download, type ViewRow } from './export';
+import { Picker, type SelMode } from './Picker';
+
+const DEMO = new URLSearchParams(location.search).has('demo');
+// last used settings survive a reload (never used in demo mode)
+type Unit = 'page' | 'section'; // what a row of "Path clusters" stands for
+type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode }>;
+const PREF_KEY = 'gsc_prefs_v1';
+const prefs: Prefs = DEMO ? {} : (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}'); } catch { return {}; } })();
+
+const TYPES: { v: SearchType; t: string }[] = [
+  { v: 'web', t: 'Web' },
+  { v: 'webMultimodal', t: 'Web multimodal' },
+  { v: 'discover', t: 'Discover' },
+];
+const METRICS: Metric[] = ['clicks', 'impressions', 'ctr'];
+const LEVELS = [
+  { v: 0, t: '/' },
+  { v: 1, t: '/1/' },
+  { v: 2, t: '/1/2/' },
+  { v: 3, t: '/1/2/3/' },
+];
+const levelName = (v: number) => LEVELS.find((l) => l.v === v)?.t ?? String(v);
+const short = (u: string) => u.replace(/^https:\/\/(www\.)?/, '');
+const LEAD_DAYS = 27; // loaded before the period so a 28-day average is complete on its first day
+const METRIC_LABEL: Record<Metric, string> = { clicks: 'Total clicks', impressions: 'Total impressions', ctr: 'Average CTR' };
+const URL_MODES: { v: UrlMode; t: string }[] = [
+  { v: 'all', t: 'All URLs' },
+  { v: 'startsWith', t: 'URL begins with' },
+  { v: 'contains', t: 'URL contains' },
+  { v: 'notContains', t: 'URL does not contain' },
+  { v: 'equals', t: 'URL is exactly' },
+  { v: 'regex', t: 'URL matches regex' },
+  { v: 'notRegex', t: "URL doesn't match regex" },
+];
+
+export default function App() {
+  const [signed, setSigned] = useState(DEMO || isSignedIn());
+  const [props, setProps] = useState<PropertyList | null>(DEMO ? { usable: [{ siteUrl: 'sc-domain:demo.example', permissionLevel: 'siteOwner' }], hidden: [] } : null);
+  // at least one property is selected; `site` was the single-property setting of earlier versions
+  const [sites, setSites] = useState<string[]>(DEMO ? ['sc-domain:demo.example'] : prefs.sites ?? (prefs.site ? [prefs.site] : []));
+  const [siteMode, setSiteMode] = useState<SelMode>(prefs.siteMode ?? 'sum');
+  const sitesKey = sites.join('|');
+  const [type, setType] = useState<SearchType>(prefs.type ?? 'web');
+  const [range, setRange] = useState<Preset>(() => (prefs.range && PRESETS.includes(prefs.range) && !periodProblem(presetPeriod(prefs.range)) ? prefs.range : '1m'));
+  const [compare, setCompare] = useState(prefs.compare ?? true);
+  const [hidden, setHidden] = useState<string[]>(prefs.hidden ?? []);
+  // the legends of all charts share this; the last visible series cannot be switched off
+  const toggleSeries = (s: string) =>
+    setHidden((h) => (h.includes(s) ? h.filter((x) => x !== s) : h.length < SERIES.length - 1 ? [...h, s] : h));
+  const [smoothing, setSmoothing] = useState(prefs.smoothing === 28 ? 28 : 7);
+  const [urlF, setUrlF] = useState<UrlFilter>({ mode: 'all', text: '' });
+  const [levels, setLevels] = useState<number[]>(prefs.levels?.length ? prefs.levels : [0]);
+  const [levelMode, setLevelMode] = useState<SelMode>(prefs.levelMode ?? 'sum');
+  const [unit, setUnit] = useState<Unit>(prefs.unit ?? 'page');
+  // "ignore language prefix", per property selection: the user's choice, else what the loaded URLs suggest
+  const [langChoice, setLangChoice] = useState<Record<string, boolean>>(prefs.langChoice ?? {});
+  const [langAuto, setLangAuto] = useState<Record<string, boolean>>({});
+  const langKey = [...sites].sort().join('|');
+  const skipLang = langChoice[langKey] ?? langAuto[langKey] ?? false;
+  const [selected, setSelected] = useState<string[]>([]);
+  const [selMode, setSelMode] = useState<SelMode>(prefs.selMode ?? 'sum');
+  const [parts, setParts] = useState<{ site: string; built: Built }[] | null>(null); // one per selected property
+  const cache = useRef(new Map<string, Built>()); // adding a property does not reload the others
+  const built = useMemo(() => (parts ? mergeBuilt(parts.map((p) => p.built)) : null), [parts]);
+  const [progress, setProgress] = useState<{ done: number; total: number; step: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = useRef(0);
+
+  const period = useMemo(() => presetPeriod(range), [range]);
+  const prevPeriod = useMemo(() => previousPeriod(period), [period]);
+  const canCompare = prevPeriod.start >= AI_START; // without GenAI data there is nothing to compare with
+  const comparing = compare && canCompare;
+  const daily = range === '7d'; // a week is shown day by day; smoothing would flatten it
+  const win = daily ? 1 : smoothing;
+
+  const fail = (e: unknown) => {
+    setError(e instanceof Error ? e.message : String(e));
+    if (e instanceof AuthError) setSigned(false);
+  };
+
+  const loadProperties = async () => {
+    const p = dedupeProperties(await listSites());
+    setProps(p);
+    setSites((s) => {
+      const known = s.filter((x) => p.usable.some((u) => u.siteUrl === x));
+      return known.length ? known : p.usable.slice(0, 1).map((u) => u.siteUrl);
+    });
+    setSigned(true);
+  };
+
+  const doSignIn = async () => {
+    try {
+      setError(null);
+      await signIn();
+      await loadProperties();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  useEffect(() => {
+    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, compare, hidden, smoothing, levels, levelMode, unit, langChoice, selMode } satisfies Prefs));
+  }, [sites, siteMode, type, range, compare, hidden, smoothing, levels, levelMode, unit, langChoice, selMode]);
+
+  // after a hot reload the token may still be in memory: skip the popup
+  useEffect(() => {
+    if (!DEMO && isSignedIn() && !props) loadProperties().catch(fail);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // suggest ignoring a language prefix when it covers a noticeable part of the clicks; decided once per selection
+  useEffect(() => {
+    if (!parts || !built || parts.map((p) => p.site).sort().join('|') !== langKey || langKey in langAuto) return;
+    setLangAuto((m) => ({ ...m, [langKey]: languageShare(built.rows) >= 0.05 }));
+  }, [parts, built, langKey, langAuto]);
+
+  // data load: one property after the other, to stay within the API quota
+  useEffect(() => {
+    if (!signed || !sites.length) return;
+    const id = ++run.current;
+    const start = addDays((comparing ? prevPeriod : period).start, -LEAD_DAYS);
+    setError(null);
+    const job = async () => {
+      const out: { site: string; built: Built }[] = [];
+      for (const [n, site] of sites.entries()) {
+        const key = [site, type, start, period.end].join('|');
+        let b = cache.current.get(key);
+        if (!b) {
+          const step = sites.length > 1 ? `${label(site)} (${n + 1}/${sites.length}) · ` : '';
+          setProgress({ done: 0, total: 1, step });
+          const raw: Raw = DEMO
+            ? makeDemoRaw(start, period.end)
+            : await loadRaw(site, type, start, period.end, (done, total) => id === run.current && setProgress({ done, total, step }));
+          if (id !== run.current) return;
+          cache.current.set(key, (b = buildRows(raw)));
+        }
+        out.push({ site, built: b });
+      }
+      setParts(out);
+    };
+    job()
+      .catch((e) => {
+        if (id !== run.current) return;
+        setParts(null); // the numbers on screen belong to the previous selection
+        fail(e);
+      })
+      .finally(() => id === run.current && setProgress(null));
+  }, [signed, sitesKey, type, range, comparing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // URL filter first, then the path level, then the pages or sections picked in the list
+  const urlRows = useMemo(() => (built ? filterRows(built.rows, urlF) : []), [built, urlF]);
+  const levelOf = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of urlRows) if (!m.has(r.page)) m.set(r.page, pathLevel(r.page, skipLang));
+    return m;
+  }, [urlRows, skipLang]);
+  const allLevels = levels.includes(0); // "/" stands for every URL
+  const levelRows = useMemo(() => {
+    if (allLevels) return urlRows;
+    // pages: exactly the chosen levels. Sections: everything that lies in a section of those levels
+    const lowest = Math.min(...levels);
+    return urlRows.filter((r) => (unit === 'page' ? levels.includes(levelOf.get(r.page)!) : levelOf.get(r.page)! >= lowest));
+  }, [urlRows, levelOf, levels, allLevels, unit]);
+  const rows = useMemo(() => {
+    if (!selected.length) return levelRows;
+    if (unit === 'page') {
+      const set = new Set(selected);
+      return levelRows.filter((r) => set.has(r.page));
+    }
+    const hit = new Map<string, boolean>(); // a page in two chosen sections counts once
+    return levelRows.filter((r) => {
+      let h = hit.get(r.page);
+      if (h === undefined) hit.set(r.page, (h = selected.some((k) => inSection(r.page, k))));
+      return h;
+    });
+  }, [levelRows, selected, unit]);
+  const urlList = useMemo(() => {
+    const m = new Map<string, number>();
+    const keys = new Map<string, string[]>();
+    for (const r of levelRows) {
+      if (r.date < period.start || r.date > period.end) continue;
+      let k = keys.get(r.page);
+      if (!k) {
+        k = unit === 'page' ? [r.page] : sectionsOf(r.page, skipLang).filter((x) => allLevels || levels.includes(x.level)).map((x) => x.key);
+        keys.set(r.page, k);
+      }
+      for (const key of k) m.set(key, (m.get(key) ?? 0) + r.wc);
+    }
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [levelRows, period, unit, skipLang, levels, allLevels]);
+  const comparingUrls = selMode === 'compare' && selected.length > 0;
+  const comparingLevels = !comparingUrls && levelMode === 'compare' && levels.length > 1;
+
+  // KPIs and charts use the exact property totals (as Search Console shows them); any URL
+  // filter needs page data, so those views fall back to page-level rows
+  const filtered = (urlF.mode !== 'all' && urlF.text.trim() !== '') || !allLevels || comparingLevels || selected.length > 0;
+  const exact = !!built && !filtered;
+  const cur = useMemo(() => {
+    const pg = totalsFor(rows, period);
+    return exact && built ? totalsFromMap(built.totals, period, pg.pages) : pg;
+  }, [rows, period, exact, built]);
+  const prev = useMemo(() => {
+    if (!comparing) return null;
+    const pg = totalsFor(rows, prevPeriod);
+    return exact && built ? totalsFromMap(built.totals, prevPeriod, pg.pages) : pg;
+  }, [rows, prevPeriod, comparing, exact, built]);
+  // the charts compare one kind of thing at a time: picked pages or sections, else path levels, else domains
+  const comparingSites = !comparingUrls && !comparingLevels && siteMode === 'compare' && (parts?.length ?? 0) > 1;
+  const groups = useMemo<Group[]>(() => {
+    if (!built || !parts) return [];
+    const range = { start: addDays((comparing ? prevPeriod : period).start, -LEAD_DAYS), end: period.end };
+    const series = (name: string, subset: typeof rows) => ({ name, days: dailySeries(subset, range, built.totals) });
+    if (comparingUrls) {
+      return selected.slice(0, URL_COLORS.length).map((u) =>
+        unit === 'page' ? series(short(u), rows.filter((r) => r.page === u)) : series(short(u) + '/*', rows.filter((r) => inSection(r.page, u))),
+      );
+    }
+    if (comparingLevels) {
+      return [...levels].sort().map((l) => series(levelName(l), l === 0 ? rows : rows.filter((r) => levelOf.get(r.page) === l)));
+    }
+    if (comparingSites) {
+      const keep = new Set(rows);
+      return parts.slice(0, URL_COLORS.length).map((p) => ({
+        name: label(p.site),
+        days: exact ? dailyFromMap(p.built.totals, range) : dailySeries(p.built.rows.filter((r) => keep.has(r)), range, p.built.totals),
+      }));
+    }
+    return [{ name: '', days: exact ? dailyFromMap(built.totals, range) : dailySeries(rows, range, built.totals) }];
+  }, [rows, period, exact, built, parts, comparingUrls, comparingLevels, comparingSites, selected, unit, levels, levelOf, comparing, prevPeriod]);
+
+  // signs that the API returned incomplete page-level data for a property
+  const pageWarn = useMemo(() => {
+    const w: string[] = [];
+    for (const { site, built: b } of parts ?? []) {
+      const found: string[] = [];
+      if (b.aiCapDays > 0) found.push(`GenAI page rows hit the API cap of 5,000 per day on ${b.aiCapDays} day(s)`);
+      if (b.webCoverage !== null && b.webCoverage < 0.95) found.push(`page-level Web data holds only ${(b.webCoverage * 100).toFixed(1)}% of the property's clicks`);
+      if (b.violations > 0 || b.aiOnly > 0) found.push(`${fmtInt(b.violations)} page-days show more GenAI than Web and ${fmtInt(b.aiOnly)} GenAI rows have no Web row`);
+      if (found.length) w.push(`${label(site)}: ${found.join('; ')}`);
+    }
+    return w;
+  }, [parts]);
+  const warnTag = pageWarn.length > 0 && <div className="warn-tag">⚠ Page-level data is incomplete: URL-filtered numbers may be unreliable.</div>;
+  const sourceBadge = <span className="badge src">{exact ? 'property totals · exact' : 'page-level · filtered'}</span>;
+
+  /** The rows behind the current view (domains, URL filter, level, picked pages or sections) as a CSV file. */
+  const exportCsv = (by: 'url' | 'day') => {
+    if (!parts) return;
+    const keep = new Set(rows);
+    const sectionsFor = new Map<string, string>();
+    const sectionsText = (page: string) => {
+      if (unit !== 'section' || !selected.length) return '';
+      let t = sectionsFor.get(page);
+      if (t === undefined) sectionsFor.set(page, (t = selected.filter((k) => inSection(page, k)).map((k) => short(k) + '/*').join(' | ')));
+      return t;
+    };
+    const view: ViewRow[] = parts.flatMap((p) =>
+      p.built.rows.filter((r) => keep.has(r)).map((r) => ({ ...r, property: p.site, level: levelOf.get(r.page)!, sections: sectionsText(r.page) })),
+    );
+    const prevView = comparing ? prevPeriod : null;
+    const who = parts.length === 1 ? parts[0].site.replace(/^sc-domain:|^https?:\/\//, '').replace(/[^a-z0-9.-]+/gi, '_').replace(/_$/, '') : `${parts.length}-domains`;
+    const name = `gsc_${who}_${type}_${period.start}_${period.end}_by-${by === 'url' ? 'url' : 'url-day'}.csv`;
+    download(name, (by === 'url' ? csvByUrl : csvByDay)(view, period, prevView));
+  };
+
+  const noData = !!built && built.rows.length === 0;
+  const noMatch = !!built && !noData && rows.length === 0;
+
+  const showMain = !!built && !noData && !noMatch;
+  return (
+    <div className="app">
+      <header className="top">
+        <h1>Organic vs GenAI <span className="muted">Search Console</span></h1>
+        <div className="grow" />
+        {DEMO && <span className="badge warn">DEMO DATA — synthetic, not from Search Console</span>}
+        {!signed && <button className="primary" onClick={doSignIn}>Sign in with Google</button>}
+      </header>
+
+      {error && <div className="banner err">{error}</div>}
+
+      {!signed && !DEMO && (
+        <div className="empty">
+          <p>Sign in to load your Search Console properties. Data stays in this browser; nothing is sent to any server except Google.</p>
+        </div>
+      )}
+
+      {signed && (
+        <div className="layout">
+          <aside className="sidebar" aria-label="Filters">
+            <div className="field">Property
+              <Picker
+                title={sites.length === 1 ? label(sites[0]) : `${sites.length} domains selected`}
+                noun="domain"
+                items={props?.usable.map((p) => ({ value: p.siteUrl, text: label(p.siteUrl) })) ?? []}
+                matches={(v, q) => label(v).toLowerCase().includes(q.trim().toLowerCase())}
+                selected={sites}
+                mode={siteMode}
+                maxCompare={URL_COLORS.length}
+                required
+                onSelect={(v) => { setSites(v); setSelected([]); }}
+                onMode={setSiteMode}
+              />
+            </div>
+            <div className="group">
+              <div className="field">Path level
+                <Picker
+                  title={[...levels].sort().map(levelName).join(', ')}
+                  noun="level"
+                  items={LEVELS.map((l) => ({ value: String(l.v), text: l.v === 0 ? '/ (all URLs)' : l.t }))}
+                  selected={levels.map(String)}
+                  mode={levelMode}
+                  maxCompare={URL_COLORS.length}
+                  required
+                  onSelect={(v) => { setLevels(v.map(Number)); setSelected([]); }}
+                  onMode={setLevelMode}
+                />
+              </div>
+              <label className="check" title="Do not count a leading language segment such as /de or /en-in as a path level">
+                <input type="checkbox" checked={skipLang} onChange={(e) => { setLangChoice({ ...langChoice, [langKey]: e.target.checked }); setSelected([]); }} /> ignore language prefix
+              </label>
+            </div>
+            <Picker
+              title={`Path clusters${selected.length ? ` (${selected.length} ${unit}${selected.length > 1 ? 's' : ''})` : ''}`}
+              noun={unit === 'page' ? 'URL' : 'section'}
+              extra={
+                <span className="seg" role="group" aria-label="What a row stands for">
+                  {(['page', 'section'] as const).map((u) => (
+                    <button key={u} className={unit === u ? 'on' : ''} title={u === 'page' ? 'A row is one URL' : 'A row is a path with everything below it'} onClick={() => { setUnit(u); setSelected([]); }}>
+                      {u === 'page' ? 'Page' : 'Section'}
+                    </button>
+                  ))}
+                </span>
+              }
+              items={urlList.map(([u, c]) => ({ value: u, text: short(u) + (unit === 'section' ? '/*' : ''), count: c }))}
+              matches={(u, q) => compileUrlFilter({ mode: 'contains', text: q })(u)}
+              selected={selected}
+              mode={selMode}
+              maxCompare={URL_COLORS.length}
+              onSelect={setSelected}
+              onMode={setSelMode}
+            />
+            <label>URL
+              <select value={urlF.mode} onChange={(e) => setUrlF({ ...urlF, mode: e.target.value as UrlMode })}>
+                {URL_MODES.map((m) => <option key={m.v} value={m.v}>{m.t}</option>)}
+              </select>
+              <input value={urlF.text} placeholder="text or regex" disabled={urlF.mode === 'all'} onChange={(e) => setUrlF({ ...urlF, text: e.target.value })} />
+            </label>
+            <label>Search type
+              <select value={type} onChange={(e) => setType(e.target.value as SearchType)}>
+                {TYPES.map((t) => <option key={t.v} value={t.v}>{t.t}</option>)}
+              </select>
+            </label>
+            <div className="group">
+              <label>Period
+                <select value={range} onChange={(e) => setRange(e.target.value as Preset)}>
+                  {PRESETS.map((p) => {
+                    const why = periodProblem(presetPeriod(p));
+                    return <option key={p} value={p} disabled={!!why} title={why ?? ''}>{presetLabel(p)}{why ? ' (no data yet)' : ''}</option>;
+                  })}
+                </select>
+              </label>
+              <label className="check" title={canCompare ? '' : 'The previous period would start before generative AI data exists'}>
+                <input type="checkbox" checked={comparing} disabled={!canCompare} onChange={(e) => setCompare(e.target.checked)} /> Compare to previous period
+              </label>
+            </div>
+            <label>Smoothing
+              <span className="seg">
+                {[7, 28].map((d) => <button key={d} className={d === win ? 'on' : ''} aria-pressed={d === win} disabled={daily} title={daily ? 'The 7-day period shows daily values' : ''} onClick={() => setSmoothing(d)}>{d} days</button>)}
+              </span>
+            </label>
+            <div className="field">Export current view as CSV
+              <span className="seg">
+                <button disabled={!showMain || !!progress} title="One line per URL with the sums of the period" onClick={() => exportCsv('url')}>by URL</button>
+                <button disabled={!showMain || !!progress} title="One line per URL and day" onClick={() => exportCsv('day')}>by URL and day</button>
+              </span>
+            </div>
+          </aside>
+          <div className="content">
+
+          {built && pageWarn.length > 0 && (
+            <div className="banner warn">
+              <b>Page-level data is incomplete:</b> {pageWarn.join(' · ')}.
+              KPIs and charts use exact property totals; with a URL, path level or URL selection they rely on page data and may be unreliable.
+            </div>
+          )}
+          {progress && (
+            <div className="progress"><div style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} /><span>Loading {progress.step}{progress.done}/{progress.total} requests</span></div>
+          )}
+
+          {!progress && noData && (
+            <div className="empty">
+              <b>No Search Console data for this property in this period.</b>
+              <p>The property may have no impressions (for example a test environment), or this search type has none.</p>
+            </div>
+          )}
+          {!progress && noMatch && (
+            <div className="empty"><b>No pages match the current URL and path filters.</b></div>
+          )}
+
+          {showMain && (
+            <main>
+              {filtered && warnTag}
+              <section id="overview" className="block">
+                <h2>Overview {sourceBadge}</h2>
+                <Kpis cur={cur} prev={prev} />
+              </section>
+              <TrendStack
+                metrics={METRICS.map((m) => ({ id: m, title: METRIC_LABEL[m] }))}
+                badge={sourceBadge}
+                resetKey={sitesKey + type + range + selMode + siteMode + levelMode + unit}
+                groups={groups}
+                from={period.start}
+                smoothing={win}
+                hidden={hidden}
+                previous={comparing}
+                onToggle={toggleSeries}
+              />
+              <footer id="quality" className="dq block">
+                <b>Data quality</b> · {fmtInt(built!.rows.length)} page-day rows loaded · {fmtInt(cur.pages)} pages in period ·
+                page-level invariant AC≤WC & AI≤WI violations: <b>{built!.violations}</b> · AI rows without web row: <b>{built!.aiOnly}</b> ·
+                page-level Web coverage of property clicks: <b>{built!.webCoverage === null ? '—' : (built!.webCoverage * 100).toFixed(1) + '%'}</b> ·
+                GenAI days at the 5,000-row cap: <b>{built!.aiCapDays}</b> · property-total days with GenAI above Web: <b>{built!.totalViolations}</b> ·
+                GenAI zero = no AI row on a day with a web row; before {AI_START} GenAI is unknown ·
+                data through {lastFinalDate()} (Pacific time, last 3 days excluded) · page-level sums differ from Search Console property totals.
+              </footer>
+            </main>
+          )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+

@@ -1,0 +1,122 @@
+import { useMemo } from 'react';
+import { VChart } from '@visactor/react-vchart';
+import type { IVChart } from '@visactor/vchart';
+import { rolling, type DayPoint } from '../model/aggregate';
+import { COLORS, URL_COLORS, fmtCompact, fmtPct, ANIM } from './theme';
+
+export type Metric = 'clicks' | 'impressions' | 'ctr';
+export const SERIES = ['Web', 'GenAI', 'Web − GenAI'] as const;
+export type Source = (typeof SERIES)[number];
+export const DASH: Record<Source, number[]> = { Web: [0, 0], GenAI: [6, 4], 'Web − GenAI': [2, 3] };
+
+/** A set of pages drawn together: everything (name '') or one URL or domain in comparison mode. */
+export interface Group {
+  name: string;
+  days: DayPoint[]; // starts earlier than `from`, so the rolling window is full on the first plotted day
+}
+
+interface Props {
+  groups: Group[];
+  from: string;
+  metric: Metric;
+  smoothing: number;
+  hidden: string[]; // sources switched off in the shared legend
+  previous: boolean; // also draw the period before
+  onReady?: (chart: IVChart) => void;
+}
+
+type Col = (number | null)[];
+const AXIS_WIDTH = 64;
+const PREV_DASH = [5, 4];
+export const SOURCE_COLOR: Record<Source, string> = { Web: COLORS.web, GenAI: COLORS.ai, 'Web − GenAI': COLORS.classic };
+
+function columns(days: DayPoint[], metric: Metric, smoothing: number): Record<Source, Col> {
+  const col = (f: (d: DayPoint) => number | null): Col => days.map(f);
+  const sub = (a: Col, b: Col): Col => a.map((v, i) => (v === null || b[i] === null ? null : v - b[i]!));
+  const wc = col((d) => d.wc), ac = col((d) => d.ac), wi = col((d) => d.wi), ai = col((d) => d.ai);
+  if (metric === 'ctr') {
+    // ratio of rolling sums (clicks / impressions), never an average of daily CTRs
+    const s = (c: Col) => rolling(c, smoothing, 'sum');
+    const div = (n: Col, d: Col): Col => n.map((v, i) => (v === null || d[i] === null || d[i]! <= 0 ? null : v / d[i]!));
+    return { Web: div(s(wc), s(wi)), GenAI: div(s(ac), s(ai)), 'Web − GenAI': div(s(sub(wc, ac)), s(sub(wi, ai))) };
+  }
+  const [w, a] = metric === 'clicks' ? [wc, ac] : [wi, ai];
+  const m = (c: Col) => rolling(c, smoothing, 'mean');
+  return { Web: m(w), GenAI: m(a), 'Web − GenAI': m(sub(w, a)) };
+}
+
+export const isComparison = (groups: Group[]) => groups.length > 1 || groups[0].name !== '';
+
+/** How one line looks. Colour: the source, or the URL / level / domain when those are compared (the source is
+ *  then the dash pattern). Previous period: dashed like in Search Console, or faded when dashes are taken. */
+export function lineLook(compare: boolean, source: Source, group: number, previous: boolean) {
+  return {
+    color: compare ? URL_COLORS[group % URL_COLORS.length] : SOURCE_COLOR[source],
+    dash: compare ? DASH[source] : previous ? PREV_DASH : DASH.Web,
+    opacity: previous ? (compare ? 0.38 : 0.75) : 1,
+  };
+}
+
+/** The plotted values: one entry per group, one column per visible source, from `from` on. With `previous`,
+ *  `prev` holds the same number of days before `from`, to be drawn over the current days. */
+export function plotted(groups: Group[], from: string, metric: Metric, smoothing: number, hidden: string[], previous: boolean) {
+  const sources = SERIES.filter((s) => !hidden.includes(s));
+  const all = groups[0].days.map((d) => d.date);
+  const skip = all.filter((d) => d < from).length;
+  const dates = all.slice(skip);
+  const before = previous && skip >= dates.length ? skip - dates.length : null;
+  const rows = groups.map((g) => {
+    const cols = columns(g.days, metric, smoothing);
+    return {
+      name: g.name,
+      cols: sources.map((s) => cols[s].slice(skip)),
+      prev: before === null ? null : sources.map((s) => cols[s].slice(before, skip)),
+    };
+  });
+  return { sources, dates, prevDates: before === null ? null : all.slice(before, skip), rows };
+}
+
+export function TrendChart({ groups, from, metric, smoothing, hidden, previous, onReady }: Props) {
+  const spec = useMemo(() => {
+    const compare = isComparison(groups);
+    const { sources, dates, rows } = plotted(groups, from, metric, smoothing, hidden, previous);
+    const looks: Record<string, ReturnType<typeof lineLook>> = {};
+    const values: { date: string; series: string; value: number | null }[] = [];
+    // previous period first, so the current lines are drawn on top of it
+    for (const old of [true, false]) {
+      rows.forEach((g, gi) => {
+        const cols = old ? g.prev : g.cols;
+        if (!cols) return;
+        sources.forEach((s, si) => {
+          const key = [g.name, s, old ? 'previous' : ''].join('|');
+          looks[key] = lineLook(compare, s, gi, old);
+          dates.forEach((date, i) => values.push({ date, series: key, value: cols[si][i] }));
+        });
+      });
+    }
+    const color = Object.fromEntries(Object.entries(looks).map(([k, v]) => [k, v.color]));
+    const pct = metric === 'ctr';
+    return {
+      type: 'line',
+      data: { values },
+      xField: 'date',
+      yField: 'value',
+      seriesField: 'series',
+      color: { specified: color },
+      line: { style: { lineWidth: 2, curveType: 'monotone', lineDash: (d: any) => looks[d.series]?.dash ?? [0, 0], strokeOpacity: (d: any) => looks[d.series]?.opacity ?? 1 } },
+      point: { visible: false },
+      legends: [{ visible: false }], // TrendStack draws the legend of each chart
+      // the same left axis width and no band padding in every chart: the days line up vertically across all three
+      axes: [
+        { orient: 'left', min: 0, width: AXIS_WIDTH, label: { formatMethod: (v: number) => (pct ? fmtPct(v, 1) : fmtCompact(v)) } },
+        { orient: 'bottom', type: 'band', paddingInner: 0, paddingOuter: 0, label: { autoLimit: true, autoHide: true } },
+      ],
+      // the vertical line and the day's values are drawn by TrendStack, shared by all charts
+      crosshair: { xField: { visible: false } },
+      tooltip: { visible: false },
+      animationAppear: ANIM.appear,
+      animationUpdate: ANIM.update,
+    };
+  }, [groups, from, metric, smoothing, hidden, previous]);
+  return <VChart spec={spec as any} onReady={onReady} />;
+}

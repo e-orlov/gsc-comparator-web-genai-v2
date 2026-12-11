@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Organic vs GenAI for Google Search Console™",
+  "short_name": "Organic vs GenAI",
+  "description": "Dashboard for Web and generative AI clicks, impressions and CTR from Search Console. Unofficial. Runs in your browser.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7/1imX8pSo4tnDMAXfVNRvQxTXQWIqg8pr757jdzeSxuFxahMoLUdJtGjt6I8GXqcdYoE7sVRx3eEU6t4WFbJpp+Wn0f0gRbunyFmj6dO8ggsO/2YMyXzq/RpsvQYMnZlsnOXBw91IGsWDDTOitXDwhAx0ths07UoTIvCn2htxwHWvrAWrvBbpQ9gMMYneRJQTm29CRYkUsICRFSbM8wsW8AXfRiU/2TkXLqek8qPMfO9i1y8Agi0G1RoKqDortxhdOcedzRDsu3cMzzLwWU5PEeBhB3ok6u8wA5gVJDKBp1Zk6u3rPpM5DFzBMUp7Rq8SVM16gIhRqcIQfv25QYswIDAQAB",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Open Organic vs GenAI",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "identity"
+  ],
+  "homepage_url": "https://github.com/e-orlov/gsc-comparator-web-genai-v2"
+}
