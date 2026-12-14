@@ -153,3 +153,24 @@ table.mig th:nth-child(2), table.mig td:nth-child(2) { text-align: left; }
 .radios { display: flex; gap: 18px; }
 .sidebar .radios label.check input:disabled, .sidebar .radios label.check:has(input:disabled) { cursor: not-allowed; }
 .sidebar .radios label.check:has(input:disabled) { color: var(--muted); }
+
+/* compared items: two click cards in a row, the cards with three sources over the full width */
+.kpis.compare .kpi { min-width: 0; }
+.kpis.compare .kpi.clicks { grid-column: span 2; }
+.kpis.compare .kpi.impressions, .kpis.compare .kpi.ctr { grid-column: 1 / -1; }
+/* a white panel, so the chart colour of every item can be told apart on the coloured card */
+.kpi-table { width: 100%; margin-top: 8px; border-collapse: collapse; background: #fff; color: var(--ink); border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.kpi-table th, .kpi-table td { padding: 4px 8px; border-top: 1px solid var(--line); text-align: right; vertical-align: top; white-space: nowrap; }
+.kpi-table tr:first-child > * { border-top: 0; }
+.kpi-table thead th { color: var(--muted); font-weight: 500; }
+.kpi-table tbody th { text-align: left; font-weight: 400; width: 100%; white-space: normal; }
+.kpi-table.sources tbody th { min-width: 140px; }
+.kpi-table td b { font-size: 13px; }
+.kpi-table.sources td.change { padding-left: 0; }
+.kpi-table tr.total th, .kpi-table tr.total b { font-weight: 700; }
+.kpi-name { display: flex; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
+.kpi-name i { flex-shrink: 0; width: 9px; height: 9px; border-radius: 2px; }
+.kpis .kpi .kpi-table .up { color: var(--up); font-weight: 600; }
+.kpis .kpi .kpi-table .down { color: var(--down); font-weight: 600; }
+.kpis .kpi .kpi-table .muted, .kpis .kpi .kpi-table thead th { color: var(--muted); }
+.kpi.impressions, .kpi.ctr { overflow-x: auto; }

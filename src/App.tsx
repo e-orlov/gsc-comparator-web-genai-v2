@@ -5,12 +5,12 @@ import { dedupeProperties, label, type PropertyList } from './gsc/properties';
 import { clearCache, loadRaw, type Raw } from './gsc/loader';
 import { buildRows, mergeBuilt, type Built } from './model/rows';
 import {
-  compileUrlFilter, dailyFromMap, dailySeries, filterRows, inSection, languageShare, pathLevel, sectionsOf, totalsFor, totalsFromMap, type UrlFilter, type UrlMode,
+  compileUrlFilter, dailyFromMap, dailySeries, filterRows, inSection, languageShare, pathLevel, sectionsOf, totalsFor, totalsFromDays, totalsFromMap, type UrlFilter, type UrlMode,
 } from './model/aggregate';
 import { AI_START, PRESETS, addDays, lastFinalDate, periodProblem, presetLabel, presetPeriod, comparisonPeriod, comparisonProblem, type Comparison, type Preset } from './lib/dates';
 import { makeDemoRaw } from './demo';
 import { Kpis } from './charts/Kpis';
-import { SERIES, type Group, type Metric } from './charts/TrendChart';
+import { SERIES, isComparison, type Group, type Metric } from './charts/TrendChart';
 import { URL_COLORS, fmtInt } from './charts/theme';
 import { TrendStack } from './charts/TrendStack';
 import { csvByDay, csvByUrl, download, type ViewRow } from './export';
@@ -274,6 +274,15 @@ export default function App() {
     return [{ name: '', days: exact ? dailyFromMap(built.totals, range) : dailySeries(rows, range, built.totals) }];
   }, [rows, period, exact, built, parts, comparingUrls, comparingLevels, comparingSites, selected, unit, levels, levelOf, comparing, prevPeriod]); // prettier-ignore
 
+  // one card row for every line the charts compare, added up from the same daily values
+  const items = useMemo(
+    () =>
+      groups.length && isComparison(groups)
+        ? groups.map((g, i) => ({ name: g.name, color: URL_COLORS[i % URL_COLORS.length], cur: totalsFromDays(g.days, period), prev: comparing ? totalsFromDays(g.days, prevPeriod) : null }))
+        : [],
+    [groups, period, prevPeriod, comparing],
+  );
+
   // signs that the API returned incomplete page-level data for a property
   const pageWarn = useMemo(() => {
     const w: string[] = [];
@@ -462,7 +471,7 @@ export default function App() {
               {filtered && warnTag}
               <section id="overview" className="block">
                 <h2>Overview {sourceBadge}</h2>
-                <Kpis cur={cur} prev={prev} versus={comparison === 'yoy' ? 'vs a year earlier' : 'vs previous period'} />
+                <Kpis cur={cur} prev={prev} versus={comparison === 'yoy' ? 'vs a year earlier' : 'vs previous period'} items={items} />
               </section>
               <TrendStack
                 metrics={METRICS.map((m) => ({ id: m, title: METRIC_LABEL[m] }))}

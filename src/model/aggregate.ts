@@ -180,6 +180,19 @@ export function totalsFromMap(map: Map<string, DayTot>, p: Period, pages: number
   return t;
 }
 
+/** Period totals of a daily series: what one line of a compared chart adds up to. */
+export function totalsFromDays(days: DayPoint[], p: Period): Totals {
+  const t = emptyTotals();
+  for (const d of days) {
+    if (d.date < p.start || d.date > p.end) continue;
+    t.wc += d.wc ?? 0;
+    t.wi += d.wi ?? 0;
+    t.ac += d.ac ?? 0;
+    t.ai += d.ai ?? 0;
+  }
+  return t;
+}
+
 /** Daily series from exact property totals; a day without a Web total is unknown (null). */
 export function dailyFromMap(map: Map<string, DayTot>, p: Period): DayPoint[] {
   return dateRange(p.start, p.end).map((date) => {
