@@ -58,12 +58,12 @@ function SourcesCard(p: {
   );
 }
 
-export function Kpis({ cur, prev }: Props) {
+export function Kpis({ cur, prev, versus }: Props & { versus: string }) {
   const cc = cur.wc - cur.ac;
   const pcc = prev ? prev.wc - prev.ac : null;
   const share = ratio(cur.ac, cur.wc);
   const pshare = prev ? ratio(prev.ac, prev.wc) : null;
-  const vs = prev ? ' vs previous period' : '';
+  const vs = prev ? ' ' + versus : '';
   return (
     <div className="kpis">
       <Card title="Web clicks" value={fmtInt(cur.wc)} d={delta(cur.wc, prev?.wc, false)} note={vs} />

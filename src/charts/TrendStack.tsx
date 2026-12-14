@@ -12,7 +12,7 @@ interface Props {
   from: string;
   smoothing: number;
   hidden: string[];
-  previous: boolean; // compare with the previous period
+  previous: string | null; // first day of the compared period
   onToggle: (source: string) => void;
 }
 

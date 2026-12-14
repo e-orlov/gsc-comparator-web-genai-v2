@@ -21,7 +21,7 @@ interface Props {
   metric: Metric;
   smoothing: number;
   hidden: string[]; // sources switched off in the shared legend
-  previous: boolean; // also draw the period before
+  previous: string | null; // first day of the compared period, drawn as well
   onReady?: (chart: IVChart) => void;
 }
 
@@ -57,23 +57,24 @@ export function lineLook(compare: boolean, source: Source, group: number, previo
   };
 }
 
-/** The plotted values: one entry per group, one column per visible source, from `from` on. With `previous`,
- *  `prev` holds the same number of days before `from`, to be drawn over the current days. */
-export function plotted(groups: Group[], from: string, metric: Metric, smoothing: number, hidden: string[], previous: boolean) {
+/** The plotted values: one entry per group, one column per visible source, from `from` on. With `previous`
+ *  (first day of the compared period), `prev` holds as many days from there, to be drawn over the current days. */
+export function plotted(groups: Group[], from: string, metric: Metric, smoothing: number, hidden: string[], previous: string | null) {
   const sources = SERIES.filter((s) => !hidden.includes(s));
   const all = groups[0].days.map((d) => d.date);
   const skip = all.filter((d) => d < from).length;
   const dates = all.slice(skip);
-  const before = previous && skip >= dates.length ? skip - dates.length : null;
+  const at = previous ? all.indexOf(previous) : -1;
+  const before = at >= 0 ? at : null;
   const rows = groups.map((g) => {
     const cols = columns(g.days, metric, smoothing);
     return {
       name: g.name,
       cols: sources.map((s) => cols[s].slice(skip)),
-      prev: before === null ? null : sources.map((s) => cols[s].slice(before, skip)),
+      prev: before === null ? null : sources.map((s) => cols[s].slice(before, before + dates.length)),
     };
   });
-  return { sources, dates, prevDates: before === null ? null : all.slice(before, skip), rows };
+  return { sources, dates, prevDates: before === null ? null : all.slice(before, before + dates.length), rows };
 }
 
 export function TrendChart({ groups, from, metric, smoothing, hidden, previous, onReady }: Props) {

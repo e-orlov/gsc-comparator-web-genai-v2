@@ -150,4 +150,6 @@ table.mig th:nth-child(2), table.mig td:nth-child(2) { text-align: left; }
 .kpi.ctr { background: #00897b; }
 .kpi.clicks .kpi-title, .kpi.impressions .kpi-title, .kpi.ctr .kpi-title, .kpi.clicks .muted, .kpi.impressions .muted, .kpi.ctr .muted { color: rgba(255, 255, 255, .9); }
 .kpi.clicks .up, .kpi.clicks .down, .kpi.impressions .up, .kpi.impressions .down, .kpi.ctr .up, .kpi.ctr .down { color: #fff; font-weight: 600; }
-
+.radios { display: flex; gap: 18px; }
+.sidebar .radios label.check input:disabled, .sidebar .radios label.check:has(input:disabled) { cursor: not-allowed; }
+.sidebar .radios label.check:has(input:disabled) { color: var(--muted); }

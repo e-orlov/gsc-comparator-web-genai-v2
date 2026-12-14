@@ -37,7 +37,7 @@ export function previousPeriod(p: Period): Period {
   return { start: addDays(p.start, -len), end: addDays(p.start, -1) };
 }
 
-export const PRESETS = ['7d', '1m', '6m', '12m', '16m', 'all'] as const; // days, months or everything
+export const PRESETS = ['7d', '1m', '3m', '6m', '12m', '16m', 'all'] as const; // days, months or everything
 export type Preset = (typeof PRESETS)[number];
 
 export const presetLabel = (p: Preset): string => {
@@ -69,3 +69,20 @@ export function presetPeriod(p: Preset): Period {
 export function periodProblem(p: Period): string | null {
   return p.start < AI_START ? 'Not enough data yet: generative AI data starts on ' + AI_START : null;
 }
+
+export type Comparison = 'pop' | 'yoy'; // previous period, or the same days a year earlier
+
+export function comparisonPeriod(p: Period, c: Comparison): Period {
+  if (c === 'pop') return previousPeriod(p);
+  const start = subMonths(p.start, 12);
+  return { start, end: addDays(start, periodLength(p) - 1) }; // the same number of days, also around 29 February
+}
+
+/** Why the comparison cannot be shown, or null when both metrics exist for all its days. */
+export function comparisonProblem(p: Period, c: Comparison): string | null {
+  const other = comparisonPeriod(p, c);
+  if (other.start < AI_START) return 'Not enough data yet: generative AI data starts on ' + AI_START;
+  if (other.start < addDays(subMonths(p.end, 16), 1)) return 'Search Console keeps only 16 months of data';
+  return null;
+}
+

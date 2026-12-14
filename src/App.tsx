@@ -7,7 +7,7 @@ import { buildRows, mergeBuilt, type Built } from './model/rows';
 import {
   compileUrlFilter, dailyFromMap, dailySeries, filterRows, inSection, languageShare, pathLevel, sectionsOf, totalsFor, totalsFromMap, type UrlFilter, type UrlMode,
 } from './model/aggregate';
-import { AI_START, PRESETS, addDays, lastFinalDate, periodProblem, presetLabel, presetPeriod, previousPeriod, type Preset } from './lib/dates';
+import { AI_START, PRESETS, addDays, lastFinalDate, periodProblem, presetLabel, presetPeriod, comparisonPeriod, comparisonProblem, type Comparison, type Preset } from './lib/dates';
 import { makeDemoRaw } from './demo';
 import { Kpis } from './charts/Kpis';
 import { SERIES, type Group, type Metric } from './charts/TrendChart';
@@ -19,7 +19,7 @@ import { Picker, type SelMode } from './Picker';
 const DEMO = new URLSearchParams(location.search).has('demo');
 // last used settings survive a reload (never used in demo mode)
 type Unit = 'page' | 'section'; // what a row of "Path clusters" stands for
-type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode }>;
+type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; cmp: Comparison | 'off'; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode }>;
 const PREF_KEY = 'gsc_prefs_v1';
 const prefs: Prefs = DEMO ? {} : (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}'); } catch { return {}; } })();
 
@@ -37,6 +37,10 @@ const LEVELS = [
 ];
 const levelName = (v: number) => LEVELS.find((l) => l.v === v)?.t ?? String(v);
 const short = (u: string) => u.replace(/^https:\/\/(www\.)?/, '');
+const COMPARISONS: { v: Comparison; label: string; title: string }[] = [
+  { v: 'pop', label: 'PoP', title: 'Compare to the previous period' },
+  { v: 'yoy', label: 'YoY', title: 'Year over year: the same days a year earlier' },
+];
 const LEAD_DAYS = 27; // loaded before the period so a 28-day average is complete on its first day
 const METRIC_LABEL: Record<Metric, string> = { clicks: 'Total clicks', impressions: 'Total impressions', ctr: 'Average CTR' };
 const URL_MODES: { v: UrlMode; t: string }[] = [
@@ -58,7 +62,8 @@ export default function App() {
   const sitesKey = sites.join('|');
   const [type, setType] = useState<SearchType>(prefs.type ?? 'web');
   const [range, setRange] = useState<Preset>(() => (prefs.range && PRESETS.includes(prefs.range) && !periodProblem(presetPeriod(prefs.range)) ? prefs.range : '1m'));
-  const [compare, setCompare] = useState(prefs.compare ?? true);
+  // `compare` was the on/off setting of earlier versions
+  const [cmp, setCmp] = useState<Comparison | 'off'>(prefs.cmp ?? (prefs.compare === false ? 'off' : 'pop'));
   const [hidden, setHidden] = useState<string[]>(prefs.hidden ?? []);
   // the legends of all charts share this; the last visible series cannot be switched off
   const toggleSeries = (s: string) =>
@@ -83,9 +88,10 @@ export default function App() {
   const run = useRef(0);
 
   const period = useMemo(() => presetPeriod(range), [range]);
-  const prevPeriod = useMemo(() => previousPeriod(period), [period]);
-  const canCompare = prevPeriod.start >= AI_START; // without GenAI data there is nothing to compare with
-  const comparing = compare && canCompare;
+  // the chosen comparison, as long as there is data for it
+  const comparison = cmp !== 'off' && !comparisonProblem(period, cmp) ? cmp : null;
+  const comparing = comparison !== null;
+  const prevPeriod = useMemo(() => comparisonPeriod(period, comparison ?? 'pop'), [period, comparison]);
   const daily = range === '7d'; // a week is shown day by day; smoothing would flatten it
   const win = daily ? 1 : smoothing;
 
@@ -115,8 +121,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, compare, hidden, smoothing, levels, levelMode, unit, langChoice, selMode } satisfies Prefs));
-  }, [sites, siteMode, type, range, compare, hidden, smoothing, levels, levelMode, unit, langChoice, selMode]);
+    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, cmp } satisfies Prefs));
+  }, [sites, siteMode, type, range, cmp, hidden, smoothing, levels, levelMode, unit, langChoice, selMode]);
 
   /** Leaves the account: the token and everything loaded from Search Console are removed from this browser. */
   const doSignOut = async () => {
@@ -151,20 +157,27 @@ export default function App() {
   useEffect(() => {
     if (!signed || !sites.length) return;
     const id = ++run.current;
-    const start = addDays((comparing ? prevPeriod : period).start, -LEAD_DAYS);
+    // each period with the days before it that the moving average needs; a year-earlier period is loaded on its own
+    const lead = (p: { start: string }) => addDays(p.start, -LEAD_DAYS);
+    const spans: [string, string][] =
+      comparison === 'yoy' ? [[lead(prevPeriod), prevPeriod.end], [lead(period), period.end]] : [[lead(comparing ? prevPeriod : period), period.end]];
     setError(null);
     const job = async () => {
       const out: { site: string; built: Built }[] = [];
       for (const [n, site] of sites.entries()) {
-        const key = [site, type, start, period.end].join('|');
+        const key = [site, type, ...spans.flat()].join('|');
         let b = cache.current.get(key);
         if (!b) {
           const step = sites.length > 1 ? `${label(site)} (${n + 1}/${sites.length}) · ` : '';
           setProgress({ done: 0, total: 1, step });
-          const raw: Raw = DEMO
-            ? makeDemoRaw(start, period.end)
-            : await loadRaw(site, type, start, period.end, (done, total) => id === run.current && setProgress({ done, total, step }));
-          if (id !== run.current) return;
+          const raw: Raw = { web: [], ai: [], totWeb: [], totAi: [] };
+          for (const [from, to] of spans) {
+            const part: Raw = DEMO
+              ? makeDemoRaw(from, to)
+              : await loadRaw(site, type, from, to, (done, total) => id === run.current && setProgress({ done, total, step }));
+            if (id !== run.current) return;
+            for (const k of ['web', 'ai', 'totWeb', 'totAi'] as const) for (const row of part[k]) raw[k].push(row);
+          }
           cache.current.set(key, (b = buildRows(raw)));
         }
         out.push({ site, built: b });
@@ -178,7 +191,7 @@ export default function App() {
         fail(e);
       })
       .finally(() => id === run.current && setProgress(null));
-  }, [signed, sitesKey, type, range, comparing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [signed, sitesKey, type, range, comparison]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // URL filter first, then the path level, then the pages or sections picked in the list
   const urlRows = useMemo(() => (built ? filterRows(built.rows, urlF) : []), [built, urlF]);
@@ -259,7 +272,7 @@ export default function App() {
       }));
     }
     return [{ name: '', days: exact ? dailyFromMap(built.totals, range) : dailySeries(rows, range, built.totals) }];
-  }, [rows, period, exact, built, parts, comparingUrls, comparingLevels, comparingSites, selected, unit, levels, levelOf, comparing, prevPeriod]);
+  }, [rows, period, exact, built, parts, comparingUrls, comparingLevels, comparingSites, selected, unit, levels, levelOf, comparing, prevPeriod]); // prettier-ignore
 
   // signs that the API returned incomplete page-level data for a property
   const pageWarn = useMemo(() => {
@@ -393,21 +406,34 @@ export default function App() {
                   })}
                 </select>
               </label>
-              <label className="check" title={canCompare ? '' : 'The previous period would start before generative AI data exists'}>
-                <input type="checkbox" checked={comparing} disabled={!canCompare} onChange={(e) => setCompare(e.target.checked)} /> Compare to previous period
-              </label>
+              <div className="radios" role="radiogroup" aria-label="Compare">
+                {COMPARISONS.map((c) => {
+                  const why = comparisonProblem(period, c.v);
+                  return (
+                    // a click on the chosen one switches the comparison off again
+                    <label key={c.v} className="check" title={why ?? `${c.title}. Click again to switch off.`}>
+                      <input type="radio" name="compare" value={c.v} checked={comparison === c.v} disabled={!!why} onChange={() => {}} onClick={() => setCmp(comparison === c.v ? 'off' : c.v)} />
+                      {c.label}
+                    </label>
+                  );
+                })}
+              </div>
             </div>
-            <label>Moving average
-              <span className="seg">
-                {[1, 7, 28].map((d) => <button key={d} className={d === win ? 'on' : ''} aria-pressed={d === win} disabled={daily} title={daily ? 'The 7-day period shows daily values' : ''} onClick={() => setSmoothing(d)}>{d === 1 ? '1 day' : `${d} days`}</button>)}
-              </span>
+            <label title={daily ? 'The 7-day period shows daily values' : ''}>Moving average
+              <select value={win} disabled={daily} onChange={(e) => setSmoothing(Number(e.target.value))}>
+                <option value={1}>1 day</option>
+                <option value={7}>7 days</option>
+                <option value={28}>28 days</option>
+              </select>
             </label>
-            <div className="field">Export current view as CSV
-              <span className="seg">
-                <button disabled={!showMain || !!progress} title="One line per URL with the sums of the period" onClick={() => exportCsv('url')}>by URL</button>
-                <button disabled={!showMain || !!progress} title="One line per URL and day" onClick={() => exportCsv('day')}>by URL and day</button>
-              </span>
-            </div>
+            <label>Export
+              {/* an action, not a setting: the list falls back to its first line after each choice */}
+              <select value="" disabled={!showMain || !!progress} onChange={(e) => e.target.value && exportCsv(e.target.value as 'url' | 'day')}>
+                <option value="">Current view as CSV…</option>
+                <option value="url">by URL</option>
+                <option value="day">by URL and day</option>
+              </select>
+            </label>
           </aside>
           <div className="content">
 
@@ -436,7 +462,7 @@ export default function App() {
               {filtered && warnTag}
               <section id="overview" className="block">
                 <h2>Overview {sourceBadge}</h2>
-                <Kpis cur={cur} prev={prev} />
+                <Kpis cur={cur} prev={prev} versus={comparison === 'yoy' ? 'vs a year earlier' : 'vs previous period'} />
               </section>
               <TrendStack
                 metrics={METRICS.map((m) => ({ id: m, title: METRIC_LABEL[m] }))}
@@ -446,7 +472,7 @@ export default function App() {
                 from={period.start}
                 smoothing={win}
                 hidden={hidden}
-                previous={comparing}
+                previous={comparing ? prevPeriod.start : null}
                 onToggle={toggleSeries}
               />
               <footer id="quality" className="dq block">
