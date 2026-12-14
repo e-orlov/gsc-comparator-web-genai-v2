@@ -61,6 +61,23 @@ Open source under the MIT license: https://github.com/e-orlov/gsc-comparator-web
 This extension is unofficial. It is not affiliated with or endorsed by Google. Google Search Console is a trademark of Google LLC. Use of this trademark is subject to Google Permissions.
 ```
 
+## Images
+
+All in [store-images](store-images). The data in the screenshots is made up.
+
+| Field in the dashboard | File |
+|---|---|
+| Store icon | `icon-128.png` |
+| Screenshot 1 | `screenshot-1-overview.png`: totals and daily charts |
+| Screenshot 2 | `screenshot-2-domains.png`: three properties compared on the cards |
+| Screenshot 3 | `screenshot-3-hover.png`: values of one day with the dots on the lines |
+| Screenshot 4 | `screenshot-4-sections.png`: three sections of a site compared |
+| Screenshot 5 | `screenshot-5-filters.png`: URL filter and the list of pages |
+| Small promo tile | `promo-small-440x280.png` |
+| Marquee promo tile | `promo-marquee-1400x560.png` |
+
+The screenshots are 1280x800. The folder `640x400` holds the same five in the smaller size the store also accepts. Upload one size, not both: there is room for five screenshots.
+
 ## Privacy tab
 
 **Single purpose description**
