@@ -9,7 +9,8 @@ The screenshot shows made-up demo data.
 ## What it does
 
 - Totals and three daily charts for **Web**, **GenAI** and **Web − GenAI**.
-- Periods of 7 days, 1, 6, 12 or 16 months. A period becomes selectable once generative AI data covers it (it starts on 2026-05-18).
+- Periods of 7 days, 1, 6, 12 or 16 months, or all data since generative AI data starts (2026-05-18). A month-based period becomes selectable once that data covers it.
+- Moving average over 1, 7 or 28 days; 1 day shows the daily values. The 7-day period always shows daily values.
 - Comparison with the previous period, drawn on the charts.
 - Several properties, path levels, pages or whole sections: add them up, compare them side by side, or look at one only.
 - URL filter: begins with, contains, does not contain, is exactly, matches regex, doesn't match regex.

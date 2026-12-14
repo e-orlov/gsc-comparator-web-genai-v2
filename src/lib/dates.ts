@@ -37,10 +37,11 @@ export function previousPeriod(p: Period): Period {
   return { start: addDays(p.start, -len), end: addDays(p.start, -1) };
 }
 
-export const PRESETS = ['7d', '1m', '6m', '12m', '16m'] as const; // days or months
+export const PRESETS = ['7d', '1m', '6m', '12m', '16m', 'all'] as const; // days, months or everything
 export type Preset = (typeof PRESETS)[number];
 
 export const presetLabel = (p: Preset): string => {
+  if (p === 'all') return 'All data';
   const n = parseInt(p, 10);
   return `${n} ${p.endsWith('d') ? 'day' : 'month'}${n > 1 ? 's' : ''}`;
 };
@@ -58,6 +59,8 @@ export function subMonths(d: string, n: number): string {
 
 export function presetPeriod(p: Preset): Period {
   const end = lastFinalDate();
+  // every day that can be compared: since GenAI data exists, at most the 16 months Search Console keeps
+  if (p === 'all') return { start: maxDate(AI_START, addDays(subMonths(end, 16), 1)), end };
   const n = parseInt(p, 10);
   return { start: addDays(p.endsWith('d') ? addDays(end, -n) : subMonths(end, n), 1), end };
 }

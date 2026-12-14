@@ -63,7 +63,7 @@ export default function App() {
   // the legends of all charts share this; the last visible series cannot be switched off
   const toggleSeries = (s: string) =>
     setHidden((h) => (h.includes(s) ? h.filter((x) => x !== s) : h.length < SERIES.length - 1 ? [...h, s] : h));
-  const [smoothing, setSmoothing] = useState(prefs.smoothing === 28 ? 28 : 7);
+  const [smoothing, setSmoothing] = useState([1, 7, 28].includes(prefs.smoothing!) ? prefs.smoothing! : 7);
   const [urlF, setUrlF] = useState<UrlFilter>({ mode: 'all', text: '' });
   const [levels, setLevels] = useState<number[]>(prefs.levels?.length ? prefs.levels : [0]);
   const [levelMode, setLevelMode] = useState<SelMode>(prefs.levelMode ?? 'sum');
@@ -397,9 +397,9 @@ export default function App() {
                 <input type="checkbox" checked={comparing} disabled={!canCompare} onChange={(e) => setCompare(e.target.checked)} /> Compare to previous period
               </label>
             </div>
-            <label>Smoothing
+            <label>Moving average
               <span className="seg">
-                {[7, 28].map((d) => <button key={d} className={d === win ? 'on' : ''} aria-pressed={d === win} disabled={daily} title={daily ? 'The 7-day period shows daily values' : ''} onClick={() => setSmoothing(d)}>{d} days</button>)}
+                {[1, 7, 28].map((d) => <button key={d} className={d === win ? 'on' : ''} aria-pressed={d === win} disabled={daily} title={daily ? 'The 7-day period shows daily values' : ''} onClick={() => setSmoothing(d)}>{d === 1 ? '1 day' : `${d} days`}</button>)}
               </span>
             </label>
             <div className="field">Export current view as CSV
