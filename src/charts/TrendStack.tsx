@@ -23,6 +23,7 @@ interface Hover {
   bottom: number;
   width: number;
   boxes: number[]; // top of each chart's plot area
+  hosts: { left: number; top: number }[]; // where each chart's canvas starts
 }
 
 /** Long names lose their middle, not the end that tells them apart. The legend shows them in full. */
@@ -94,6 +95,10 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
     const box = root.current.getBoundingClientRect();
     setHover({
       index,
+      hosts: hosts.current.slice(0, metrics.length).map((h) => {
+        const r = h!.getBoundingClientRect();
+        return { left: r.left - box.left, top: r.top - box.top };
+      }),
       x: first.left - box.left + ((index + 0.5) / days.length) * first.width,
       top: first.top - box.top,
       bottom: last.top + last.height - box.top,
@@ -105,8 +110,26 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
 
   const day = hover && hover.index < days.length ? days[hover.index] : null;
 
+  /** A dot on every drawn line where the vertical line crosses it, the previous period below the current one. */
+  const dots = () =>
+    metrics.flatMap((m, i) => {
+      const { sources, rows } = data[i];
+      const chart = charts.current[i];
+      return [true, false].flatMap((old) =>
+        rows.flatMap((g, gi) =>
+          sources.map((s, si) => {
+            const value = (old ? g.prev : g.cols)?.[si][hover!.index];
+            const y = value === null || value === undefined || !chart ? null : chart.convertValueToPosition(value, { axisIndex: 0 }, true);
+            if (typeof y !== 'number') return null;
+            const { color, opacity } = lineLook(compare, s, gi, old);
+            return <div key={[m.id, gi, s, old].join('|')} className="day-dot" style={{ left: hover!.x, top: hover!.hosts[i].top + y, background: color, opacity }} />;
+          }),
+        ),
+      );
+    });
+
   return (
-    <div ref={root} className="stack" onPointerMove={move} onPointerLeave={() => setHover(null)}>
+    <div ref={root} className="stack" onPointerDown={move} onPointerMove={move} onPointerLeave={() => setHover(null)}>
       {metrics.map((m, i) => (
         <section key={m.id} id={m.id} className="block">
           <div className="card wide">
@@ -123,6 +146,7 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
       {hover && day && (
         <>
           <div className="day-line" style={{ left: hover.x, top: hover.top, height: hover.bottom - hover.top }} />
+          {dots()}
           {metrics.map((m, i) => {
             const fmt = (v: number | null) => (m.id === 'ctr' ? fmtPct(v, 2) : fmtInt(v));
             const { sources, rows, prevDates } = data[i];

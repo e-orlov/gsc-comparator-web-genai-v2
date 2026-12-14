@@ -108,6 +108,7 @@ table.mig th:nth-child(2), table.mig td:nth-child(2) { text-align: left; }
 
 .stack { position: relative; }
 .day-line { position: absolute; width: 1px; background: #556070; pointer-events: none; z-index: 5; }
+.day-dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -4.5px; border: 2px solid #fff; border-radius: 50%; box-sizing: border-box; box-shadow: 0 0 2px rgba(20, 30, 50, .45); pointer-events: none; z-index: 5; }
 .day-box { position: absolute; z-index: 6; pointer-events: none; background: rgba(255, 255, 255, .96); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(20, 30, 50, .14); padding: 6px 10px; font-size: 12px; white-space: nowrap; }
 .day-head { font-weight: 600; margin-bottom: 2px; }
 .day-box table { border-collapse: collapse; width: 100%; }
