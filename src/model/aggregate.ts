@@ -50,6 +50,12 @@ export function languageShare(rows: Row[]): number {
 const cleanQuery = (text: string) => text.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[?#].*$/, '');
 const noSlash = (s: string) => s.replace(/\/+$/, '');
 
+/** The message for a regular expression that does not compile, else null. */
+export function urlFilterError(f: UrlFilter): string | null {
+  if ((f.mode !== 'regex' && f.mode !== 'notRegex') || !f.text.trim()) return null;
+  try { new RegExp(f.text.trim(), 'i'); return null; } catch (e) { return e instanceof Error ? e.message.replace(/^Invalid regular expression: .*\/[a-z]*: /, '') : 'Invalid regex'; }
+}
+
 /** Pages are stored without a trailing slash. Matching against "page/" lets a pasted "/a/b/" find the page /a/b
  *  and everything below it, but not /a/bc. */
 export function compileUrlFilter(f: UrlFilter): (page: string) => boolean {

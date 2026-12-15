@@ -5,7 +5,7 @@ import { dedupeProperties, label, type PropertyList } from './gsc/properties';
 import { clearCache, loadRaw, type Raw } from './gsc/loader';
 import { buildRows, mergeBuilt, type Built } from './model/rows';
 import {
-  compileUrlFilter, dailyFromMap, dailySeries, filterRows, inSection, languageShare, pathLevel, sectionsOf, totalsFor, totalsFromDays, totalsFromMap, type UrlFilter, type UrlMode,
+  compileUrlFilter, dailyFromMap, dailySeries, filterRows, inSection, languageShare, pathLevel, sectionsOf, totalsFor, totalsFromDays, totalsFromMap, type UrlFilter, type UrlMode, urlFilterError,
 } from './model/aggregate';
 import { AI_START, PRESETS, addDays, lastFinalDate, periodProblem, presetLabel, presetPeriod, comparisonPeriod, comparisonProblem, type Comparison, type Preset } from './lib/dates';
 import { makeDemoRaw } from './demo';
@@ -45,6 +45,15 @@ const COMPARISONS: { v: Comparison; label: string; title: string }[] = [
 ];
 const LEAD_DAYS = 27; // loaded before the period so a 28-day average is complete on its first day
 const METRIC_LABEL: Record<Metric, string> = { clicks: 'Total clicks', impressions: 'Total impressions', ctr: 'Average CTR' };
+const URL_HINT: Record<UrlMode, string> = {
+  all: 'type to filter, e.g. /blog/',
+  startsWith: '/blog/ or example.com/blog',
+  contains: 'e.g. /blog/',
+  notContains: 'e.g. /tag/',
+  equals: 'e.g. /blog/post',
+  regex: String.raw`e.g. ^/de/.*\.html$`,
+  notRegex: 'e.g. /(tag|page)/',
+};
 const URL_MODES: { v: UrlMode; t: string }[] = [
   { v: 'all', t: 'All URLs' },
   { v: 'startsWith', t: 'URL begins with' },
@@ -244,6 +253,17 @@ export default function App() {
   // filter needs page data, so those views fall back to page-level rows
   const filtered = (urlF.mode !== 'all' && urlF.text.trim() !== '') || !allLevels || comparingLevels || selected.length > 0;
   const exact = !!built && !filtered;
+  const urlErr = urlFilterError(urlF);
+  const urlOn = urlF.mode !== 'all' && urlF.text.trim() !== '';
+
+  // what differs from the defaults, shown once above the charts and the table; each chip undoes its own setting
+  const chips: { key: string; text: string; clear: () => void }[] = [];
+  if (sites.length > 1) chips.push({ key: 'sites', text: `${sites.length} domains, ${siteMode === 'compare' ? 'compared' : 'added up'}`, clear: () => { setSites(sites.slice(0, 1)); setSelected([]); } });
+  if (urlOn) chips.push({ key: 'url', text: `${URL_MODES.find((m) => m.v === urlF.mode)!.t}: ${urlF.text.trim()}`, clear: () => setUrlF({ mode: 'all', text: '' }) });
+  if (!allLevels) chips.push({ key: 'levels', text: `Path level ${[...levels].sort().map(levelName).join(', ')}${comparingLevels ? ' (compared)' : ''}`, clear: () => { setLevels([0]); setSelected([]); } });
+  if (selected.length) chips.push({ key: 'sel', text: `${selected.length} ${unit === 'page' ? 'URL' : 'section'}${selected.length > 1 ? 's' : ''} picked${selMode === 'compare' && selected.length > 1 ? ' (compared)' : ''}`, clear: () => setSelected([]) });
+  if (type !== 'web') chips.push({ key: 'type', text: TYPES.find((t) => t.v === type)!.t, clear: () => setType('web') });
+  const clearAll = () => { setUrlF({ mode: 'all', text: '' }); setLevels([0]); setSelected([]); setType('web'); setSites(sites.slice(0, 1)); };
   const cur = useMemo(() => {
     const pg = totalsFor(rows, period);
     return exact && built ? totalsFromMap(built.totals, period, pg.pages) : pg;
@@ -426,12 +446,24 @@ export default function App() {
               onSelect={setSelected}
               onMode={setSelMode}
             />
-            <label>URL
-              <select value={urlF.mode} onChange={(e) => setUrlF({ ...urlF, mode: e.target.value as UrlMode })}>
+            <div className="field">URL
+              <select value={urlF.mode} aria-label="URL filter type" onChange={(e) => { const mode = e.target.value as UrlMode; setUrlF(mode === 'all' ? { mode, text: '' } : { ...urlF, mode }); }}>
                 {URL_MODES.map((m) => <option key={m.v} value={m.v}>{m.t}</option>)}
               </select>
-              <input value={urlF.text} placeholder="text or regex" disabled={urlF.mode === 'all'} onChange={(e) => setUrlF({ ...urlF, text: e.target.value })} />
-            </label>
+              <span className="clearable">
+                <input
+                  value={urlF.text}
+                  aria-label="URL filter text"
+                  aria-invalid={!!urlErr}
+                  className={urlErr ? 'bad' : ''}
+                  placeholder={URL_HINT[urlF.mode]}
+                  // typing while "All URLs" is chosen starts a "contains" filter
+                  onChange={(e) => setUrlF({ mode: urlF.mode === 'all' && e.target.value ? 'contains' : urlF.mode, text: e.target.value })}
+                />
+                {(urlF.text || urlF.mode !== 'all') && <button type="button" className="x" aria-label="Clear the URL filter" title="Clear the URL filter" onClick={() => setUrlF({ mode: 'all', text: '' })}>×</button>}
+              </span>
+              {urlErr && <span className="field-err" role="alert">Not a valid regex: {urlErr}</span>}
+            </div>
             <label>Search type
               <select value={type} onChange={(e) => setType(e.target.value as SearchType)}>
                 {TYPES.map((t) => <option key={t.v} value={t.v}>{t.t}</option>)}
@@ -477,6 +509,19 @@ export default function App() {
           </aside>
           <div className="content">
 
+          {chips.length > 0 && (
+            <div className="chips" role="group" aria-label="Applied filters">
+              <span className="chips-label">Applied</span>
+              {chips.map((c) => (
+                <span key={c.key} className="chip">
+                  {c.text}
+                  <button type="button" aria-label={`Remove: ${c.text}`} title="Remove" onClick={c.clear}>×</button>
+                </span>
+              ))}
+              {chips.length > 1 && <button type="button" className="chips-clear" onClick={clearAll}>Clear all</button>}
+              {showMain && filtered && <span className="chips-count">{fmtInt(cur.pages)} {cur.pages === 1 ? 'URL matches' : 'URLs match'}</span>}
+            </div>
+          )}
           {built && pageWarn.length > 0 && (
             <div className="banner warn">
               <b>Page-level data is incomplete:</b> {pageWarn.join(' · ')}.

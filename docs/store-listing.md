@@ -33,7 +33,8 @@ Each compared item, up to eight, gets its own line in the charts and its own row
 
 FILTERS AND EXPORT
 • Periods of 7 days, 1, 3, 6, 12 or 16 months, or all data. A longer period becomes available once there is data for it.
-• URL filter: begins with, contains, does not contain, is exactly, matches regex, doesn't match regex.
+• URL filter: begins with, contains, does not contain, is exactly, matches regex, doesn't match regex. A cross in the field clears it.
+• Applied filters appear once as chips above the charts and the table. Each chip has a cross, and "Clear all" resets them.
 • Search type: Web, Web multimodal or Discover.
 • CSV export of the current view, by URL or by URL and day.
 
@@ -69,7 +70,7 @@ All in [store-images](store-images). The data in the screenshots is made up.
 | Field in the dashboard | File |
 |---|---|
 | Store icon | `icon-128.png` |
-| Screenshot 1 | `screenshot-1-overview.png`: totals and daily charts |
+| Screenshot 1 | `screenshot-1-overview.png`: totals and daily charts, with a URL filter shown as a chip |
 | Screenshot 2 | `screenshot-2-domains.png`: three properties compared on the cards |
 | Screenshot 3 | `screenshot-3-hover.png`: values of one day with the dots on the lines |
 | Screenshot 4 | `screenshot-4-sections.png`: three sections of a site compared |

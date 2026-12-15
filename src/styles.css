@@ -206,3 +206,20 @@ table.mig th:nth-child(2), table.mig td:nth-child(2) { text-align: left; }
 .url-foot select { font: inherit; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 .url-foot .pager { display: inline-flex; align-items: center; gap: 4px; }
 .url-foot .pager button { padding: 2px 9px; }
+
+/* the applied filters, once above the charts and the table */
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 12px; }
+.chips-label { color: var(--muted); margin-right: 2px; }
+.chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 9px; background: #eaf1ff; border: 1px solid #c9daf8; color: #1d3f84; border-radius: 999px; max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip button { border: 0; background: transparent; color: inherit; padding: 0 5px; line-height: 1.2; font-size: 15px; border-radius: 999px; }
+.chip button:hover { background: #c9daf8; }
+.chips-clear { border: 0; background: transparent; color: var(--muted); text-decoration: underline; padding: 2px 4px; font-size: 12px; }
+.chips-count { margin-left: auto; color: var(--muted); }
+
+/* a text field with a clear button inside */
+.clearable { position: relative; display: block; }
+.clearable input { padding-right: 26px !important; }
+.clearable .x { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: var(--muted); padding: 0 6px; font-size: 16px; line-height: 1; border-radius: 4px; }
+.clearable .x:hover { background: var(--line); color: var(--ink); }
+.sidebar input.bad { border-color: #d0432f; background: #fff7f6; }
+.field-err { color: #b3321f; font-size: 11px; }

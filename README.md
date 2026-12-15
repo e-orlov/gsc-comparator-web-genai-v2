@@ -4,7 +4,7 @@ An unofficial dashboard that compares Web (organic) and generative AI performanc
 
 The screenshot shows made-up demo data.
 
-![Filters on the left; totals, daily charts and the table of URLs on the right](docs/images/dashboard.png)
+![Filters on the left, the applied filter as a chip on top; totals, daily charts and the table of URLs on the right](docs/images/dashboard.png)
 
 ## What it does
 
@@ -13,7 +13,8 @@ The screenshot shows made-up demo data.
 - Moving average over 1, 7 or 28 days; 1 day shows the daily values. The 7-day period always shows daily values.
 - Comparison with the previous period (PoP) or year over year (YoY), drawn on the charts. YoY becomes selectable once generative AI data is a year old.
 - Several properties, path levels, pages or whole sections: add them up, compare them side by side, or look at one only.
-- URL filter: begins with, contains, does not contain, is exactly, matches regex, doesn't match regex.
+- URL filter: begins with, contains, does not contain, is exactly, matches regex, doesn't match regex. A cross in the field clears it, and a broken regex is flagged.
+- Applied filters (URL, path level, picked pages or sections, search type, several domains) show once as chips above the charts and the table. Each chip has its own cross; "Clear all" resets them and leaves period and comparison alone.
 - One vertical line through all three charts with the values of that day.
 - A table of the URLs behind the charts. You choose the metrics (clicks, impressions, CTR) and the sources (Web, GenAI, Web − GenAI, GenAI share), and the change against the compared period. Sort by any column, move through pages of 10, 25 or 50 rows, and switch between compared domains, path levels or sections with tabs. Your choice is remembered.
 - CSV export by URL, or by URL and day.
