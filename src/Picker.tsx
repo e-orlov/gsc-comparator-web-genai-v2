@@ -63,7 +63,7 @@ export function Picker({ title, noun, items, matches, extra, selected, mode, max
         {matches && <input value={q} placeholder={`search ${noun}`} onChange={(e) => setQ(e.target.value)} />}
         <div className="muted small">
           {matches && <>{fmtInt(found.length)} {noun}s</>}{matches && found.length > SHOWN ? `, top ${SHOWN} by clicks shown: search to find others` : ''}
-          {mode === 'compare' && selected.length > maxCompare ? ` · charts and cards show the first ${maxCompare} selected` : ''}
+          {mode === 'compare' && selected.length > maxCompare ? ` · charts, cards and the table show the first${maxCompare} selected` : ''}
         </div>
         <div className="cl-items">
           {list.map((i) => (

@@ -23,6 +23,7 @@ WHAT YOU SEE
 • Totals for Web and generative AI, the difference between them, and the AI share of clicks.
 • Daily charts of clicks, impressions and CTR, with one vertical line that shows the values of a day in all three.
 • Moving average over 7 or 28 days, or the daily values.
+• A table of the URLs behind the charts. Pick the metrics and sources, including the GenAI share, see the change against the compared period, and sort by any column. When you compare domains, path levels or sections, a tab for each shows its own URLs.
 
 WHAT YOU CAN COMPARE
 • Properties: add them up or put them side by side.
@@ -72,7 +73,7 @@ All in [store-images](store-images). The data in the screenshots is made up.
 | Screenshot 2 | `screenshot-2-domains.png`: three properties compared on the cards |
 | Screenshot 3 | `screenshot-3-hover.png`: values of one day with the dots on the lines |
 | Screenshot 4 | `screenshot-4-sections.png`: three sections of a site compared |
-| Screenshot 5 | `screenshot-5-filters.png`: URL filter and the list of pages |
+| Screenshot 5 | `screenshot-5-table.png`: the table of URLs of three compared properties, with the GenAI share |
 | Small promo tile | `promo-small-440x280.png` |
 | Marquee promo tile | `promo-marquee-1400x560.png` |
 
@@ -83,7 +84,7 @@ The screenshots are 1280x800. The folder `640x400` holds the same five in the sm
 **Single purpose description**
 
 ```
-This extension has one purpose: to show the Web and generative AI performance data of the user's own Google Search Console properties as a dashboard, with comparisons, filters and a CSV export.
+This extension has one purpose: to show the Web and generative AI performance data of the user's own Google Search Console properties as a dashboard, with comparisons, filters, a table of URLs and a CSV export.
 ```
 
 **Justification for "identity"**
@@ -116,7 +117,7 @@ https://github.com/e-orlov/gsc-comparator-web-genai-v2
 ## Test instructions for the review
 
 ```
-The dashboard can be checked without any Search Console data: open chrome-extension://<item ID>/index.html?demo=1 (the ID is shown in chrome://extensions). It shows made-up demo data, and all filters, comparisons and the CSV export work.
+The dashboard can be checked without any Search Console data: open chrome-extension://<item ID>/index.html?demo=1 (the ID is shown in chrome://extensions). It shows made-up demo data, and all filters, comparisons, the table of URLs (under the charts) and the CSV export work.
 
 With real data: click the extension's icon, then "Sign in with Google", and use a Google account that has access to a Search Console property with generative AI data.
 ```

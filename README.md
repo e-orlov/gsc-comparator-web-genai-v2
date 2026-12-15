@@ -4,7 +4,7 @@ An unofficial dashboard that compares Web (organic) and generative AI performanc
 
 The screenshot shows made-up demo data.
 
-![Filters on the left, totals and daily charts on the right](docs/images/dashboard.png)
+![Filters on the left; totals, daily charts and the table of URLs on the right](docs/images/dashboard.png)
 
 ## What it does
 
@@ -15,12 +15,14 @@ The screenshot shows made-up demo data.
 - Several properties, path levels, pages or whole sections: add them up, compare them side by side, or look at one only.
 - URL filter: begins with, contains, does not contain, is exactly, matches regex, doesn't match regex.
 - One vertical line through all three charts with the values of that day.
+- A table of the URLs behind the charts. You choose the metrics (clicks, impressions, CTR) and the sources (Web, GenAI, Web − GenAI, GenAI share), and the change against the compared period. Sort by any column, move through pages of 10, 25 or 50 rows, and switch between compared domains, path levels or sections with tabs. Your choice is remembered.
 - CSV export by URL, or by URL and day.
 
 ## Reading the numbers
 
 - Web already includes generative AI. **Do not add the two numbers.** `Web − GenAI` is the Web figure with the AI figure subtracted.
 - Without a URL, level or page filter, totals and charts use the property totals, as Search Console shows them. With a filter they are summed from page data, which can differ from the property totals.
+- The table of URLs always uses page data, so its rows may not add up to the cards.
 - For very large properties the API returns only part of the page rows (at most 5,000 generative AI rows per day). The dashboard shows a warning then.
 - The newest three days are not final and are left out. Dates are Pacific time.
 - Queries are not available for generative AI data.
@@ -62,8 +64,9 @@ The generative AI data is requested from the Search Console API with `scope: "ge
 | Folder or file | Content |
 |---|---|
 | `src/gsc` | Sign-in, API requests, cache |
-| `src/model` | Rows, filters, totals |
+| `src/model` | Rows, filters, totals, rows of the URL table |
 | `src/charts` | Cards, charts, legend |
+| `src/UrlTable.tsx` | Table of URLs |
 | `src/App.tsx` | Filters and page |
 | `extension` | Manifest, icons and the toolbar button of the extension |
 

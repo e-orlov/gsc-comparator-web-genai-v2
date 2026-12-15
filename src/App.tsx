@@ -15,11 +15,13 @@ import { URL_COLORS, fmtInt } from './charts/theme';
 import { TrendStack } from './charts/TrendStack';
 import { csvByDay, csvByUrl, download, type ViewRow } from './export';
 import { Picker, type SelMode } from './Picker';
+import { UrlTable, readView, type TableView } from './UrlTable';
+import { emptyUrlRow, sumByUrl, type UrlRow } from './model/table';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 // last used settings survive a reload (never used in demo mode)
 type Unit = 'page' | 'section'; // what a row of "Path clusters" stands for
-type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; cmp: Comparison | 'off'; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode }>;
+type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; cmp: Comparison | 'off'; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode; table: TableView }>;
 const PREF_KEY = 'gsc_prefs_v1';
 const prefs: Prefs = DEMO ? {} : (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}'); } catch { return {}; } })();
 
@@ -80,6 +82,7 @@ export default function App() {
   const skipLang = langChoice[langKey] ?? langAuto[langKey] ?? false;
   const [selected, setSelected] = useState<string[]>([]);
   const [selMode, setSelMode] = useState<SelMode>(prefs.selMode ?? 'sum');
+  const [tableView, setTableView] = useState<TableView>(() => readView(prefs.table));
   const [parts, setParts] = useState<{ site: string; built: Built }[] | null>(null); // one per selected property
   const cache = useRef(new Map<string, Built>()); // adding a property does not reload the others
   const built = useMemo(() => (parts ? mergeBuilt(parts.map((p) => p.built)) : null), [parts]);
@@ -121,8 +124,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, cmp } satisfies Prefs));
-  }, [sites, siteMode, type, range, cmp, hidden, smoothing, levels, levelMode, unit, langChoice, selMode]);
+    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, cmp, table: tableView } satisfies Prefs));
+  }, [sites, siteMode, type, range, cmp, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, tableView]);
 
   /** Leaves the account: the token and everything loaded from Search Console are removed from this browser. */
   const doSignOut = async () => {
@@ -282,6 +285,34 @@ export default function App() {
         : [],
     [groups, period, prevPeriod, comparing],
   );
+
+  // the URLs behind the charts: everything filtered, or the URLs of each compared line
+  const tableRows = useMemo<UrlRow[]>(() => {
+    if (!built || !parts) return [];
+    const before = comparing ? prevPeriod : null;
+    if (comparingSites) {
+      // a URL that two properties hold has one row for each, with that property's numbers
+      const keep = new Set(rows);
+      return parts.slice(0, URL_COLORS.length).flatMap((p, i) =>
+        sumByUrl(p.built.rows.filter((r) => keep.has(r)), period, before).map((u) => ({ ...u, lines: [i] })),
+      );
+    }
+    const all = sumByUrl(rows, period, before);
+    if (comparingUrls) {
+      const keys = selected.slice(0, URL_COLORS.length);
+      if (unit === 'page') {
+        // the order of the lines; a picked URL without data here still has its line and its row
+        const byUrl = new Map(all.map((u) => [u.url, u]));
+        return keys.map((k, i) => ({ ...(byUrl.get(k) ?? emptyUrlRow(k, [], comparing)), lines: [i] }));
+      }
+      return all.map((u) => ({ ...u, lines: keys.flatMap((k, i) => (inSection(u.url, k) ? [i] : [])) })).filter((u) => u.lines.length);
+    }
+    if (comparingLevels) {
+      const order = [...levels].sort();
+      return all.map((u) => ({ ...u, lines: order.flatMap((l, i) => (l === 0 || levelOf.get(u.url) === l ? [i] : [])) })).filter((u) => u.lines.length);
+    }
+    return all;
+  }, [rows, period, prevPeriod, comparing, built, parts, comparingUrls, comparingLevels, comparingSites, selected, unit, levels, levelOf]);
 
   // signs that the API returned incomplete page-level data for a property
   const pageWarn = useMemo(() => {
@@ -484,6 +515,18 @@ export default function App() {
                 previous={comparing ? prevPeriod.start : null}
                 onToggle={toggleSeries}
               />
+              <section id="urls" className="block">
+                <h2>URLs <span className="badge src">page-level</span></h2>
+                {!filtered && warnTag}
+                <UrlTable
+                  rows={tableRows}
+                  lines={items}
+                  tabs={!(comparingUrls && unit === 'page')}
+                  versus={comparing ? (comparison === 'yoy' ? 'vs a year earlier' : 'vs previous period') : null}
+                  view={tableView}
+                  onView={setTableView}
+                />
+              </section>
               <footer id="quality" className="dq block">
                 <b>Data quality</b> · {fmtInt(built!.rows.length)} page-day rows loaded · {fmtInt(cur.pages)} pages in period ·
                 page-level invariant AC≤WC & AI≤WI violations: <b>{built!.violations}</b> · AI rows without web row: <b>{built!.aiOnly}</b> ·
