@@ -18,7 +18,7 @@ import type { SankeyBy, SankeySource } from './model/sankey';
 import { csvByDay, csvByUrl, download, type ViewRow } from './export';
 import { Picker, type SelMode } from './Picker';
 import { UrlTable, readView, type TableView } from './UrlTable';
-import { emptyUrlRow, sumByUrl, type UrlRow } from './model/table';
+import { emptyUrlRow, sumByUrl, sumRows, type UrlRow } from './model/table';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 // last used settings survive a reload (never used in demo mode)
@@ -394,6 +394,13 @@ export default function App() {
     return all;
   }, [rows, period, prevPeriod, comparing, built, parts, comparingUrls, comparingLevels, comparingSites, selected, unit, levels, levelOf]);
 
+  // the whole of the "% of all" columns: every page of the selected domains, no filter applied
+  const whole = useMemo(() => sumRows(built?.rows ?? [], period), [built, period]);
+  const wholeByTab = useMemo(
+    () => (comparingSites ? (parts ?? []).slice(0, URL_COLORS.length).map((p) => sumRows(p.built.rows, period)) : null),
+    [parts, period, comparingSites],
+  );
+
   // signs that the API returned incomplete page-level data for a property
   const pageWarn = useMemo(() => {
     const w: string[] = [];
@@ -650,6 +657,9 @@ export default function App() {
                 <UrlTable
                   rows={tableRows}
                   lines={items}
+                  whole={whole}
+                  wholeByTab={wholeByTab}
+                  narrowed={(urlOn && !urlErr) || !allLevels || comparingLevels || selected.length > 0}
                   tabs={!(comparingUrls && unit === 'page')}
                   versus={comparing ? (comparison === 'yoy' ? 'vs a year earlier' : 'vs previous period') : null}
                   view={tableView}

@@ -28,6 +28,19 @@ export const emptyUrlRow = (url: string, lines: number[], comparing: boolean): U
   url, lines, cur: zero(), prev: comparing ? zero() : null, seen: { cur: false, prev: false },
 });
 
+/** All page rows of the period added up: the whole that a row is a part of when "% of all" is meant literally. */
+export function sumRows(rows: Row[], p: Period): Sums {
+  const s = zero();
+  for (const r of rows) {
+    if (r.date < p.start || r.date > p.end) continue;
+    s.wc += r.wc;
+    s.wi += r.wi;
+    s.ac += r.ac ?? 0;
+    s.ai += r.ai ?? 0;
+  }
+  return s;
+}
+
 /** One entry per URL with data in the period or in the compared one. The periods start after GenAI data does,
  *  so a missing GenAI value inside them is a zero. */
 export function sumByUrl(rows: Row[], cur: Period, prev: Period | null): UrlRow[] {

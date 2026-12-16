@@ -242,3 +242,6 @@ table.mig th:nth-child(2), table.mig td:nth-child(2) { text-align: left; }
 .sk-label { font-size: 11px; fill: var(--ink, #1c2330); paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
 .sk-val { fill: var(--muted); }
 .sk-note { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+
+.url-tools .seg.base button { font-size: 12px; padding: 2px 8px; }
+.url-tools .seg.base button:disabled { opacity: .45; }

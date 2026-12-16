@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fmtInt, fmtPct } from './charts/theme';
-import { METRICS, SOURCES, cellChange, cellValue, hasColumn, isRatio, type TableMetric, type TableSource, type UrlRow } from './model/table';
+import { METRICS, SOURCES, cellChange, cellValue, hasColumn, isRatio, type TableMetric, type TableSource, type Sums, type UrlRow } from './model/table';
 
 export const PAGE_SIZES = [10, 25, 50];
 
@@ -9,11 +9,12 @@ export interface TableView {
   metrics: TableMetric[];
   sources: TableSource[];
   delta: boolean;
-  ofAll: boolean; // the share of each row in the total of its column, for clicks and impressions
+  ofAll: boolean; // the share of each row in a total, for clicks and impressions
+  base: 'all' | 'filter'; // the total: every page of the domain(s), or only the rows of the table (or of its tab)
   size: number;
 }
 
-export const defaultView: TableView = { metrics: ['clicks', 'impressions'], sources: ['web', 'genai'], delta: true, ofAll: true, size: 10 };
+export const defaultView: TableView = { metrics: ['clicks', 'impressions'], sources: ['web', 'genai'], delta: true, ofAll: true, base: 'all', size: 10 };
 
 /** A stored view with anything unknown dropped. */
 export function readView(v: Partial<TableView> | undefined): TableView {
@@ -24,6 +25,7 @@ export function readView(v: Partial<TableView> | undefined): TableView {
     sources: sources.length ? sources : defaultView.sources,
     delta: v?.delta ?? defaultView.delta,
     ofAll: v?.ofAll ?? defaultView.ofAll,
+    base: v?.base === 'filter' ? 'filter' : defaultView.base,
     size: PAGE_SIZES.includes(v?.size ?? 0) ? v!.size! : defaultView.size,
   };
 }
@@ -51,6 +53,9 @@ interface Props {
   lines: { name: string; color: string }[]; // the compared chart lines, empty otherwise
   tabs: boolean; // one tab per line (not when each line is a single URL)
   versus: string | null; // "vs previous period", null without a comparison
+  whole: Sums; // every page of the selected domain(s) in the period, before any filter
+  wholeByTab: Sums[] | null; // when tabs are domains: each domain's own whole
+  narrowed: boolean; // a URL filter, path level or picked pages or sections leave only part of the pages
   view: TableView;
   onView: (v: TableView) => void;
 }
@@ -91,7 +96,7 @@ function ChangeCell({ row, c }: { row: UrlRow; c: Column }) {
   );
 }
 
-export function UrlTable({ rows, lines, tabs, versus, view, onView }: Props) {
+export function UrlTable({ rows, lines, tabs, versus, whole, wholeByTab, narrowed, view, onView }: Props) {
   const [tab, setTab] = useState(-1); // -1 = all lines
   const [sort, setSort] = useState<Sort | null>(null); // null = the first number column, largest first
   const [page, setPage] = useState(0);
@@ -119,10 +124,13 @@ export function UrlTable({ rows, lines, tabs, versus, view, onView }: Props) {
   const by: Sort = sort && (sort.id === 'url' || columns.some((c) => c.id === sort.id)) ? sort : { id: columns[0].id, down: true };
 
   const own = useMemo(() => (active < 0 ? rows : rows.filter((r) => r.lines.includes(active))), [rows, active]);
-  // the totals of the current tab: what "% of all" divides by
+  // without a filter there is nothing "of filter" could mean; the stored choice comes back with the next filter
+  const base = narrowed ? view.base : 'all';
+  // what the share columns divide by: every page of the domain (of the tab's domain), or the rows of the table or tab
+  const site = active >= 0 && wholeByTab ? wholeByTab[active] : whole;
   const totals = useMemo(
-    () => new Map(columns.filter((c) => c.ofAll).map((c) => [c.id, own.reduce((s, r) => s + (cellValue(r.cur, c.metric, c.source) ?? 0), 0)])),
-    [own, columns.map((c) => c.id).join()], // eslint-disable-line react-hooks/exhaustive-deps
+    () => new Map(columns.filter((c) => c.ofAll).map((c) => [c.id, base === 'all' ? cellValue(site, c.metric, c.source) ?? 0 : own.reduce((s, r) => s + (cellValue(r.cur, c.metric, c.source) ?? 0), 0)])),
+    [own, site, base, columns.map((c) => c.id).join()], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const sorted = useMemo(() => {
@@ -192,10 +200,24 @@ export function UrlTable({ rows, lines, tabs, versus, view, onView }: Props) {
           ))}
         </span>
         <span className="pick">
-          <label title="Each row's part of the total of its column, over all rows of the table (or of its tab)">
+          <label title="A column with each row's part of a total, for clicks and impressions">
             <input type="checkbox" checked={view.ofAll} onChange={(e) => onView({ ...view, ofAll: e.target.checked })} />
-            % of all
+            Share %
           </label>
+          <span className="seg base" role="group" aria-label="Share of what">
+            {(['all', 'filter'] as const).map((b) => (
+              <button
+                key={b}
+                className={base === b ? 'on' : ''}
+                aria-pressed={base === b}
+                disabled={!view.ofAll || (b === 'filter' && !narrowed)}
+                title={b === 'filter' && !narrowed ? 'No filter is applied: URL filter, path level, picked pages or sections' : b === 'all' ? 'Part of all pages of the domain in the period, whatever is filtered' : 'Part of the rows the table holds now, after the filters (and of the chosen tab)'}
+                onClick={() => onView({ ...view, base: b })}
+              >
+                of {b}
+              </button>
+            ))}
+          </span>
         </span>
         {versus !== null && (
           <span className="pick">
@@ -230,7 +252,7 @@ export function UrlTable({ rows, lines, tabs, versus, view, onView }: Props) {
             <tr>
               {columns.map((c) => (
                 <th key={c.id} className={c.first ? 'first' : undefined} aria-sort={ariaSort(c.id)}>
-                  {head(c.id, c.change ? 'Δ' : c.ofAll ? '% of all' : SOURCE_NAME[c.source], c.change ? `Sort by the change of ${SOURCE_NAME[c.source]} ${METRIC_NAME[c.metric]}` : c.ofAll ? `Part of all ${SOURCE_NAME[c.source]} ${METRIC_NAME[c.metric].toLowerCase()} of the rows` : SOURCE_TITLE[c.source])}
+                  {head(c.id, c.change ? 'Δ' : c.ofAll ? `% of ${base}` : SOURCE_NAME[c.source], c.change ? `Sort by the change of ${SOURCE_NAME[c.source]} ${METRIC_NAME[c.metric]}` : c.ofAll ? `Part of ${base === 'all' ? 'all pages' : 'the filtered rows'}: ${SOURCE_NAME[c.source]} ${METRIC_NAME[c.metric].toLowerCase()}` : SOURCE_TITLE[c.source])}
                 </th>
               ))}
             </tr>
