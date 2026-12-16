@@ -1,11 +1,11 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import type { IVChart } from '@visactor/vchart';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { SERIES, TrendChart, isComparison, lineLook, plotted, type Group, type Metric } from './TrendChart';
+import { SERIES, SHARE, TrendChart, isComparison, isRatioChart, isShare, lineLook, plotted, type ChartMetric, type Group } from './TrendChart';
 import { fmtInt, fmtPct } from './theme';
 
 interface Props {
-  metrics: { id: Metric; title: string }[];
+  metrics: { id: ChartMetric; title: string; anchor?: string; extra?: JSX.Element }[];
   badge: JSX.Element;
   resetKey: string;
   groups: Group[];
@@ -38,17 +38,18 @@ function Sample({ color, dash, opacity }: { color: string; dash: number[]; opaci
 }
 
 /** Which colour or dash stands for what, shown on every chart. A source can be switched on and off here. */
-function Legend({ groups, hidden, onToggle, current, before }: { groups: Group[]; hidden: string[]; onToggle: (s: string) => void; current: string; before: string | null }) {
+function Legend({ groups, hidden, onToggle, current, before, share }: { groups: Group[]; hidden: string[]; onToggle: (s: string) => void; current: string; before: string | null; share: boolean }) {
   const compare = isComparison(groups);
   const ink = '#1c2330';
   return (
     <div className="legend">
-      {SERIES.map((s) => (
+      {share && !compare && <span className="url-key"><Sample {...lineLook(false, SHARE, 0, false)} />GenAI / Web</span>}
+      {!share && SERIES.map((s) => (
         <button key={s} className={hidden.includes(s) ? 'off' : ''} aria-pressed={!hidden.includes(s)} onClick={() => onToggle(s)}>
           <Sample {...lineLook(compare, s, 0, false)} {...(compare ? { color: ink } : {})} />{s}
         </button>
       ))}
-      {compare && <span className="legend-gap" />}
+      {compare && !share && <span className="legend-gap" />}
       {compare && groups.map((g, i) => (
         <span key={g.name} className="url-key"><i style={{ background: lineLook(true, 'Web', i, false).color }} />{g.name}</span>
       ))}
@@ -131,10 +132,10 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
   return (
     <div ref={root} className="stack" onPointerDown={move} onPointerMove={move} onPointerLeave={() => setHover(null)}>
       {metrics.map((m, i) => (
-        <section key={m.id} id={m.id} className="block">
+        <section key={m.id} id={m.anchor ?? m.id} className="block">
           <div className="card wide">
-            <h3>{m.title} {badge}</h3>
-            <Legend groups={groups} hidden={hidden} onToggle={onToggle} current={current} before={before} />
+            <h3>{m.title} {badge}{m.extra}</h3>
+            <Legend groups={groups} hidden={hidden} onToggle={onToggle} current={current} before={before} share={isShare(m.id)} />
             <div className="chart" ref={(el) => (hosts.current[i] = el)}>
               <ErrorBoundary name={m.title} resetKey={resetKey}>
                 <TrendChart groups={groups} from={from} metric={m.id} smoothing={smoothing} hidden={hidden} previous={previous} onReady={(c) => (charts.current[i] = c)} />
@@ -148,13 +149,13 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
           <div className="day-line" style={{ left: hover.x, top: hover.top, height: hover.bottom - hover.top }} />
           {dots()}
           {metrics.map((m, i) => {
-            const fmt = (v: number | null) => (m.id === 'ctr' ? fmtPct(v, 2) : fmtInt(v));
+            const fmt = (v: number | null) => (isRatioChart(m.id) ? fmtPct(v, 2) : fmtInt(v));
             const { sources, rows, prevDates } = data[i];
             const prevDay = prevDates?.[hover.index];
             const onLeft = hover.x > hover.width / 2;
             return (
               <div key={m.id} className="day-box" style={{ top: hover.boxes[i], left: hover.x + (onLeft ? -10 : 10), transform: onLeft ? 'translateX(-100%)' : undefined }}>
-                <div className="day-head">{day} <span className="muted">· {smoothing === 1 ? 'daily' : `${smoothing}-day ${m.id === 'ctr' ? 'window' : 'average'}`}{compare && prevDay ? ` · grey: ${prevDay}` : ''}</span></div>
+                <div className="day-head">{day} <span className="muted">· {smoothing === 1 ? 'daily' : `${smoothing}-day ${isRatioChart(m.id) ? 'window' : 'average'}`}{compare && prevDay ? ` · grey: ${prevDay}` : ''}</span></div>
                 <table>
                   {compare && (
                     <thead><tr><th />{sources.map((s) => <th key={s}>{s}</th>)}</tr></thead>

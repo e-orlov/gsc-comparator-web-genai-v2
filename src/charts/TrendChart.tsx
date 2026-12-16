@@ -5,9 +5,16 @@ import { rolling, type DayPoint } from '../model/aggregate';
 import { COLORS, URL_COLORS, fmtCompact, fmtPct, ANIM } from './theme';
 
 export type Metric = 'clicks' | 'impressions' | 'ctr';
+/** The fourth chart: GenAI / Web, by clicks or by impressions. It has one line per group, no sources. */
+export type ShareBy = 'clicks' | 'impressions';
+export type ChartMetric = Metric | 'share-clicks' | 'share-impressions';
 export const SERIES = ['Web', 'GenAI', 'Web − GenAI'] as const;
-export type Source = (typeof SERIES)[number];
-export const DASH: Record<Source, number[]> = { Web: [0, 0], GenAI: [6, 4], 'Web − GenAI': [2, 3] };
+export const SHARE = 'GenAI share';
+export type Source = (typeof SERIES)[number] | typeof SHARE;
+export const DASH: Record<Source, number[]> = { Web: [0, 0], GenAI: [6, 4], 'Web − GenAI': [2, 3], [SHARE]: [0, 0] };
+export const isShare = (m: ChartMetric) => m === 'share-clicks' || m === 'share-impressions';
+/** Ratios are drawn and printed as percentages. */
+export const isRatioChart = (m: ChartMetric) => m === 'ctr' || isShare(m);
 
 /** A set of pages drawn together: everything (name '') or one URL or domain in comparison mode. */
 export interface Group {
@@ -18,7 +25,7 @@ export interface Group {
 interface Props {
   groups: Group[];
   from: string;
-  metric: Metric;
+  metric: ChartMetric;
   smoothing: number;
   hidden: string[]; // sources switched off in the shared legend
   previous: string | null; // first day of the compared period, drawn as well
@@ -28,21 +35,29 @@ interface Props {
 type Col = (number | null)[];
 const AXIS_WIDTH = 64;
 const PREV_DASH = [5, 4];
-export const SOURCE_COLOR: Record<Source, string> = { Web: COLORS.web, GenAI: COLORS.ai, 'Web − GenAI': COLORS.classic };
+export const SOURCE_COLOR: Record<Source, string> = { Web: COLORS.web, GenAI: COLORS.ai, 'Web − GenAI': COLORS.classic, [SHARE]: COLORS.ai };
 
-function columns(days: DayPoint[], metric: Metric, smoothing: number): Record<Source, Col> {
+function columns(days: DayPoint[], metric: ChartMetric, smoothing: number): Record<Source, Col> {
   const col = (f: (d: DayPoint) => number | null): Col => days.map(f);
   const sub = (a: Col, b: Col): Col => a.map((v, i) => (v === null || b[i] === null ? null : v - b[i]!));
   const wc = col((d) => d.wc), ac = col((d) => d.ac), wi = col((d) => d.wi), ai = col((d) => d.ai);
+  if (isShare(metric)) {
+    // GenAI / Web as a ratio of rolling sums, never an average of daily shares
+    const [w, a] = metric === 'share-clicks' ? [wc, ac] : [wi, ai];
+    const none: Col = w.map(() => null);
+    const sw = rolling(w, smoothing, 'sum'), sa = rolling(a, smoothing, 'sum');
+    const share = sw.map((v, i): number | null => (v === null || sa[i] === null || v <= 0 ? null : sa[i]! / v));
+    return { Web: none, GenAI: none, 'Web − GenAI': none, [SHARE]: share };
+  }
   if (metric === 'ctr') {
     // ratio of rolling sums (clicks / impressions), never an average of daily CTRs
     const s = (c: Col) => rolling(c, smoothing, 'sum');
     const div = (n: Col, d: Col): Col => n.map((v, i) => (v === null || d[i] === null || d[i]! <= 0 ? null : v / d[i]!));
-    return { Web: div(s(wc), s(wi)), GenAI: div(s(ac), s(ai)), 'Web − GenAI': div(s(sub(wc, ac)), s(sub(wi, ai))) };
+    return { Web: div(s(wc), s(wi)), GenAI: div(s(ac), s(ai)), 'Web − GenAI': div(s(sub(wc, ac)), s(sub(wi, ai))), [SHARE]: wc.map(() => null) };
   }
   const [w, a] = metric === 'clicks' ? [wc, ac] : [wi, ai];
   const m = (c: Col) => rolling(c, smoothing, 'mean');
-  return { Web: m(w), GenAI: m(a), 'Web − GenAI': m(sub(w, a)) };
+  return { Web: m(w), GenAI: m(a), 'Web − GenAI': m(sub(w, a)), [SHARE]: w.map(() => null) };
 }
 
 export const isComparison = (groups: Group[]) => groups.length > 1 || groups[0].name !== '';
@@ -59,8 +74,9 @@ export function lineLook(compare: boolean, source: Source, group: number, previo
 
 /** The plotted values: one entry per group, one column per visible source, from `from` on. With `previous`
  *  (first day of the compared period), `prev` holds as many days from there, to be drawn over the current days. */
-export function plotted(groups: Group[], from: string, metric: Metric, smoothing: number, hidden: string[], previous: string | null) {
-  const sources = SERIES.filter((s) => !hidden.includes(s));
+export function plotted(groups: Group[], from: string, metric: ChartMetric, smoothing: number, hidden: string[], previous: string | null) {
+  // the legend's source switches belong to the first three charts; the share chart always has its one line
+  const sources: Source[] = isShare(metric) ? [SHARE] : SERIES.filter((s) => !hidden.includes(s));
   const all = groups[0].days.map((d) => d.date);
   const skip = all.filter((d) => d < from).length;
   const dates = all.slice(skip);
@@ -96,7 +112,7 @@ export function TrendChart({ groups, from, metric, smoothing, hidden, previous, 
       });
     }
     const color = Object.fromEntries(Object.entries(looks).map(([k, v]) => [k, v.color]));
-    const pct = metric === 'ctr';
+    const pct = isRatioChart(metric);
     return {
       type: 'line',
       data: { values },

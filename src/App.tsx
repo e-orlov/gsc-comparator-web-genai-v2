@@ -10,7 +10,7 @@ import {
 import { AI_START, PRESETS, addDays, lastFinalDate, periodProblem, presetLabel, presetPeriod, comparisonPeriod, comparisonProblem, type Comparison, type Preset } from './lib/dates';
 import { makeDemoRaw } from './demo';
 import { Kpis } from './charts/Kpis';
-import { SERIES, isComparison, type Group, type Metric } from './charts/TrendChart';
+import { SERIES, isComparison, type ChartMetric, type Group, type Metric, type ShareBy } from './charts/TrendChart';
 import { URL_COLORS, fmtInt } from './charts/theme';
 import { TrendStack } from './charts/TrendStack';
 import { csvByDay, csvByUrl, download, type ViewRow } from './export';
@@ -21,7 +21,7 @@ import { emptyUrlRow, sumByUrl, type UrlRow } from './model/table';
 const DEMO = new URLSearchParams(location.search).has('demo');
 // last used settings survive a reload (never used in demo mode)
 type Unit = 'page' | 'section'; // what a row of "Path clusters" stands for
-type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; cmp: Comparison | 'off'; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode; table: TableView }>;
+type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; cmp: Comparison | 'off'; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode; table: TableView; share: ShareBy }>;
 const PREF_KEY = 'gsc_prefs_v1';
 const prefs: Prefs = DEMO ? {} : (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}'); } catch { return {}; } })();
 
@@ -92,6 +92,7 @@ export default function App() {
   const [selected, setSelected] = useState<string[]>([]);
   const [selMode, setSelMode] = useState<SelMode>(prefs.selMode ?? 'sum');
   const [tableView, setTableView] = useState<TableView>(() => readView(prefs.table));
+  const [shareBy, setShareBy] = useState<ShareBy>(prefs.share === 'clicks' ? 'clicks' : 'impressions');
   const [parts, setParts] = useState<{ site: string; built: Built }[] | null>(null); // one per selected property
   const cache = useRef(new Map<string, Built>()); // adding a property does not reload the others
   const built = useMemo(() => (parts ? mergeBuilt(parts.map((p) => p.built)) : null), [parts]);
@@ -133,8 +134,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, cmp, table: tableView } satisfies Prefs));
-  }, [sites, siteMode, type, range, cmp, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, tableView]);
+    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, cmp, table: tableView, share: shareBy } satisfies Prefs));
+  }, [sites, siteMode, type, range, cmp, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, tableView, shareBy]);
 
   /** Leaves the account: the token and everything loaded from Search Console are removed from this browser. */
   const doSignOut = async () => {
@@ -592,7 +593,21 @@ export default function App() {
                 <Kpis cur={cur} prev={prev} versus={comparison === 'yoy' ? 'vs a year earlier' : 'vs previous period'} items={items} />
               </section>
               <TrendStack
-                metrics={METRICS.map((m) => ({ id: m, title: METRIC_LABEL[m] }))}
+                metrics={[
+                  ...METRICS.map((m): { id: ChartMetric; title: string; anchor?: string; extra?: JSX.Element } => ({ id: m, title: METRIC_LABEL[m] })),
+                  {
+                    id: `share-${shareBy}`,
+                    anchor: 'share',
+                    title: 'GenAI share',
+                    extra: (
+                      <span className="seg share-by" role="group" aria-label="GenAI share of">
+                        {(['clicks', 'impressions'] as ShareBy[]).map((k) => (
+                          <button key={k} className={shareBy === k ? 'on' : ''} aria-pressed={shareBy === k} onClick={() => setShareBy(k)}>{k === 'clicks' ? 'Clicks' : 'Impressions'}</button>
+                        ))}
+                      </span>
+                    ),
+                  },
+                ]}
                 badge={sourceBadge}
                 resetKey={sitesKey + type + range + selMode + siteMode + levelMode + unit}
                 groups={groups}

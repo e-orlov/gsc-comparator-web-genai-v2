@@ -227,3 +227,6 @@ table.mig th:nth-child(2), table.mig td:nth-child(2) { text-align: left; }
 .clearable .x:hover { background: var(--line); color: var(--ink); }
 .sidebar input.bad { border-color: #d0432f; background: #fff7f6; }
 .field-err { color: #b3321f; font-size: 11px; }
+
+.share-by { margin-left: 12px; vertical-align: middle; font-weight: 400; }
+.share-by button { font-size: 12px; padding: 3px 10px; }

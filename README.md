@@ -8,14 +8,14 @@ The screenshot shows made-up demo data.
 
 ## What it does
 
-- Totals and three daily charts for **Web**, **GenAI** and **Web − GenAI**.
+- Totals and daily charts for **Web**, **GenAI** and **Web − GenAI**: clicks, impressions and CTR. A fourth chart shows the **GenAI share** (GenAI divided by Web) over time, with a button to switch between clicks and impressions.
 - Periods of 7 days, 1, 3, 6, 12 or 16 months, or all data since generative AI data starts (2026-05-18). A month-based period becomes selectable once that data covers it.
 - Moving average over 1, 7 or 28 days; 1 day shows the daily values. The 7-day period always shows daily values.
 - Comparison with the previous period (PoP) or year over year (YoY), drawn on the charts. YoY becomes selectable once generative AI data is a year old.
 - Several properties, path levels, pages or whole sections: add them up, compare them side by side, or look at one only.
 - URL filter: begins with, contains, does not contain, is exactly, matches regex, doesn't match regex. A cross in the field clears it, and a broken regex is flagged.
 - A strip above the charts and the table lists everything that decides the numbers: period with its dates (and the dates it is compared with), search type, every domain, path level, picked page or section and the URL filter. Each item is named, so a comparison shows what is compared with what, in the colour of its line. Items that can be removed have a cross; "Clear all" resets the filters and leaves period and comparison alone.
-- One vertical line through all three charts with the values of that day.
+- One vertical line through all four charts with the values of that day.
 - A table of the URLs behind the charts. You choose the metrics (clicks, impressions, CTR) and the sources (Web, GenAI, Web − GenAI, GenAI share), and the change against the compared period. Sort by any column, move through pages of 10, 25 or 50 rows, and switch between compared domains, path levels or sections with tabs. Your choice is remembered.
 - CSV export by URL, or by URL and day.
 
