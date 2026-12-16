@@ -9,10 +9,11 @@ export interface TableView {
   metrics: TableMetric[];
   sources: TableSource[];
   delta: boolean;
+  ofAll: boolean; // the share of each row in the total of its column, for clicks and impressions
   size: number;
 }
 
-export const defaultView: TableView = { metrics: ['clicks', 'impressions'], sources: ['web', 'genai'], delta: true, size: 10 };
+export const defaultView: TableView = { metrics: ['clicks', 'impressions'], sources: ['web', 'genai'], delta: true, ofAll: true, size: 10 };
 
 /** A stored view with anything unknown dropped. */
 export function readView(v: Partial<TableView> | undefined): TableView {
@@ -22,6 +23,7 @@ export function readView(v: Partial<TableView> | undefined): TableView {
     metrics: metrics.length ? metrics : defaultView.metrics,
     sources: sources.length ? sources : defaultView.sources,
     delta: v?.delta ?? defaultView.delta,
+    ofAll: v?.ofAll ?? defaultView.ofAll,
     size: PAGE_SIZES.includes(v?.size ?? 0) ? v!.size! : defaultView.size,
   };
 }
@@ -35,6 +37,7 @@ interface Column {
   metric: TableMetric;
   source: TableSource;
   change: boolean;
+  ofAll: boolean; // the row's part of the column total
   first: boolean; // first column of its metric
 }
 
@@ -54,7 +57,20 @@ interface Props {
 
 const short = (u: string) => u.replace(/^https:\/\/(www\.)?/, '');
 
-const value = (row: UrlRow, c: Column) => (c.change ? cellChange(row, c.metric, c.source) : cellValue(row.cur, c.metric, c.source));
+/** `totals` holds, per column id, the sum over all rows the table holds now (not only the page shown). */
+const value = (row: UrlRow, c: Column, totals: Map<string, number>) => {
+  if (c.change) return cellChange(row, c.metric, c.source);
+  const v = cellValue(row.cur, c.metric, c.source);
+  if (!c.ofAll) return v;
+  const all = totals.get(c.id) ?? 0;
+  return v === null || all <= 0 ? null : v / all;
+};
+
+/** A part too small to show as 0.0% still says it is not nothing. */
+const part = (v: number | null) => (v !== null && v > 0 && v < 0.0005 ? '<0.1%' : fmtPct(v, 1));
+
+/** The share of the total is offered where numbers add up: clicks and impressions of a source, not a ratio. */
+const addsUp = (metric: TableMetric, source: TableSource) => !isRatio(metric, source);
 
 function ChangeCell({ row, c }: { row: UrlRow; c: Column }) {
   const d = cellChange(row, c.metric, c.source);
@@ -89,8 +105,12 @@ export function UrlTable({ rows, lines, tabs, versus, view, onView }: Props) {
   const delta = versus !== null && view.delta;
   const columns: Column[] = metrics.flatMap((metric) =>
     sources.filter((source) => hasColumn(metric, source)).flatMap((source, k) => {
-      const col = { id: `${metric}.${source}`, metric, source, change: false, first: k === 0 };
-      return delta ? [col, { ...col, id: col.id + '.change', change: true, first: false }] : [col];
+      const col = { id: `${metric}.${source}`, metric, source, change: false, ofAll: false, first: k === 0 };
+      return [
+        col,
+        ...(view.ofAll && addsUp(metric, source) ? [{ ...col, id: col.id + '.ofall', ofAll: true, first: false }] : []),
+        ...(delta ? [{ ...col, id: col.id + '.change', change: true, first: false }] : []),
+      ];
     }),
   );
   // a metric without a column (CTR with nothing but the share chosen) has no heading either
@@ -98,20 +118,26 @@ export function UrlTable({ rows, lines, tabs, versus, view, onView }: Props) {
   // a sort by a column that is hidden now falls back to the default
   const by: Sort = sort && (sort.id === 'url' || columns.some((c) => c.id === sort.id)) ? sort : { id: columns[0].id, down: true };
 
+  const own = useMemo(() => (active < 0 ? rows : rows.filter((r) => r.lines.includes(active))), [rows, active]);
+  // the totals of the current tab: what "% of all" divides by
+  const totals = useMemo(
+    () => new Map(columns.filter((c) => c.ofAll).map((c) => [c.id, own.reduce((s, r) => s + (cellValue(r.cur, c.metric, c.source) ?? 0), 0)])),
+    [own, columns.map((c) => c.id).join()], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
   const sorted = useMemo(() => {
-    const own = active < 0 ? rows : rows.filter((r) => r.lines.includes(active));
     const col = columns.find((c) => c.id === by.id);
     const sign = by.down ? -1 : 1;
     const tie = (a: UrlRow, b: UrlRow) => b.cur.wi - a.cur.wi || a.url.localeCompare(b.url);
     return [...own].sort((a, b) => {
       if (!col) return sign * short(a.url).localeCompare(short(b.url)) || tie(a, b);
-      const x = value(a, col);
-      const y = value(b, col);
+      const x = value(a, col, totals);
+      const y = value(b, col, totals);
       // no value goes to the end in either direction
       if (x === null || y === null) return x === y ? tie(a, b) : x === null ? 1 : -1;
       return x === y ? tie(a, b) : sign * (x < y ? -1 : 1);
     });
-  }, [rows, active, by.id, by.down]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [own, totals, by.id, by.down]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => setTab(-1), [linesKey]);
   useEffect(() => setPage(0), [rows, active, by.id, by.down, view.size]);
@@ -165,6 +191,12 @@ export function UrlTable({ rows, lines, tabs, versus, view, onView }: Props) {
             </label>
           ))}
         </span>
+        <span className="pick">
+          <label title="Each row's part of the total of its column, over all rows of the table (or of its tab)">
+            <input type="checkbox" checked={view.ofAll} onChange={(e) => onView({ ...view, ofAll: e.target.checked })} />
+            % of all
+          </label>
+        </span>
         {versus !== null && (
           <span className="pick">
             <label>
@@ -198,7 +230,7 @@ export function UrlTable({ rows, lines, tabs, versus, view, onView }: Props) {
             <tr>
               {columns.map((c) => (
                 <th key={c.id} className={c.first ? 'first' : undefined} aria-sort={ariaSort(c.id)}>
-                  {head(c.id, c.change ? 'Δ' : SOURCE_NAME[c.source], c.change ? `Sort by the change of ${SOURCE_NAME[c.source]} ${METRIC_NAME[c.metric]}` : SOURCE_TITLE[c.source])}
+                  {head(c.id, c.change ? 'Δ' : c.ofAll ? '% of all' : SOURCE_NAME[c.source], c.change ? `Sort by the change of ${SOURCE_NAME[c.source]} ${METRIC_NAME[c.metric]}` : c.ofAll ? `Part of all ${SOURCE_NAME[c.source]} ${METRIC_NAME[c.metric].toLowerCase()} of the rows` : SOURCE_TITLE[c.source])}
                 </th>
               ))}
             </tr>
@@ -218,7 +250,7 @@ export function UrlTable({ rows, lines, tabs, versus, view, onView }: Props) {
                 </th>
                 {columns.map((c) => (
                   <td key={c.id} className={c.first ? 'first' : undefined}>
-                    {c.change ? <ChangeCell row={r} c={c} /> : isRatio(c.metric, c.source) ? fmtPct(value(r, c), c.metric === 'ctr' ? 2 : 1) : fmtInt(value(r, c))}
+                    {c.change ? <ChangeCell row={r} c={c} /> : c.ofAll ? <span className="muted">{part(value(r, c, totals))}</span> : isRatio(c.metric, c.source) ? fmtPct(value(r, c, totals), c.metric === 'ctr' ? 2 : 1) : fmtInt(value(r, c, totals))}
                   </td>
                 ))}
               </tr>
