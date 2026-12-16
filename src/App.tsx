@@ -256,14 +256,6 @@ export default function App() {
   const urlErr = urlFilterError(urlF);
   const urlOn = urlF.mode !== 'all' && urlF.text.trim() !== '';
 
-  // what differs from the defaults, shown once above the charts and the table; each chip undoes its own setting
-  const chips: { key: string; text: string; clear: () => void }[] = [];
-  if (sites.length > 1) chips.push({ key: 'sites', text: `${sites.length} domains, ${siteMode === 'compare' ? 'compared' : 'added up'}`, clear: () => { setSites(sites.slice(0, 1)); setSelected([]); } });
-  if (urlOn) chips.push({ key: 'url', text: `${URL_MODES.find((m) => m.v === urlF.mode)!.t}: ${urlF.text.trim()}`, clear: () => setUrlF({ mode: 'all', text: '' }) });
-  if (!allLevels) chips.push({ key: 'levels', text: `Path level ${[...levels].sort().map(levelName).join(', ')}${comparingLevels ? ' (compared)' : ''}`, clear: () => { setLevels([0]); setSelected([]); } });
-  if (selected.length) chips.push({ key: 'sel', text: `${selected.length} ${unit === 'page' ? 'URL' : 'section'}${selected.length > 1 ? 's' : ''} picked${selMode === 'compare' && selected.length > 1 ? ' (compared)' : ''}`, clear: () => setSelected([]) });
-  if (type !== 'web') chips.push({ key: 'type', text: TYPES.find((t) => t.v === type)!.t, clear: () => setType('web') });
-  const clearAll = () => { setUrlF({ mode: 'all', text: '' }); setLevels([0]); setSelected([]); setType('web'); setSites(sites.slice(0, 1)); };
   const cur = useMemo(() => {
     const pg = totalsFor(rows, period);
     return exact && built ? totalsFromMap(built.totals, period, pg.pages) : pg;
@@ -275,6 +267,51 @@ export default function App() {
   }, [rows, prevPeriod, comparing, exact, built]);
   // the charts compare one kind of thing at a time: picked pages or sections, else path levels, else domains
   const comparingSites = !comparingUrls && !comparingLevels && siteMode === 'compare' && (parts?.length ?? 0) > 1;
+
+  // every setting that decides which numbers are on screen, shown once above the charts and the table.
+  // Lines that are compared carry the colour they have in the charts and on the cards.
+  type Chip = { key: string; text: string; title?: string; color?: string; clear?: () => void };
+  const colorAt = (on: boolean, i: number) => (on && i < URL_COLORS.length ? URL_COLORS[i] : undefined);
+  const lineNote = (on: boolean, n: number) => (n < 2 ? '' : on ? ', compared' : ', added up');
+  const chipGroups: { name: string; chips: Chip[] }[] = [];
+  chipGroups.push({
+    name: 'Period',
+    chips: [
+      { key: 'period', text: `${presetLabel(range)}: ${period.start} to ${period.end}` },
+      ...(comparing ? [{ key: 'vs', text: `${comparison === 'yoy' ? 'vs a year earlier' : 'vs previous period'}: ${prevPeriod.start} to ${prevPeriod.end}` }] : []),
+    ],
+  });
+  chipGroups.push({ name: 'Search type', chips: [{ key: 'type', text: TYPES.find((t) => t.v === type)!.t, clear: type !== 'web' ? () => setType('web') : undefined }] });
+  chipGroups.push({
+    name: `Domain${sites.length > 1 ? 's' : ''}${lineNote(comparingSites, sites.length)}`,
+    chips: sites.map((x, i) => ({
+      key: 'site' + x, text: label(x), color: colorAt(comparingSites, i),
+      clear: sites.length > 1 ? () => { setSites(sites.filter((y) => y !== x)); setSelected([]); } : undefined,
+    })),
+  });
+  if (levels.some((l) => l !== 0)) {
+    chipGroups.push({
+      name: `Path level${lineNote(comparingLevels, levels.length)}`,
+      chips: [...levels].sort().map((l, i) => ({
+        key: 'level' + l, text: levelName(l) === '/' ? '/ (all URLs)' : levelName(l), color: colorAt(comparingLevels, i),
+        clear: () => { const rest = levels.filter((x) => x !== l); setLevels(rest.length ? rest : [0]); setSelected([]); },
+      })),
+    });
+  }
+  if (selected.length) {
+    chipGroups.push({
+      name: `${unit === 'page' ? 'Page' : 'Section'}${selected.length > 1 ? 's' : ''}${lineNote(comparingUrls, selected.length)}`,
+      chips: selected.map((u, i) => ({
+        key: 'sel' + u, text: short(u) + (unit === 'section' ? '/*' : ''), title: u, color: colorAt(comparingUrls, i),
+        clear: () => setSelected(selected.filter((x) => x !== u)),
+      })),
+    });
+  }
+  if (urlOn) {
+    chipGroups.push({ name: 'URL filter', chips: [{ key: 'url', text: `${URL_MODES.find((m) => m.v === urlF.mode)!.t}: ${urlF.text.trim()}`, clear: () => setUrlF({ mode: 'all', text: '' }) }] });
+  }
+  const canClear = urlOn || levels.some((l) => l !== 0) || selected.length > 0 || type !== 'web' || sites.length > 1;
+  const clearAll = () => { setUrlF({ mode: 'all', text: '' }); setLevels([0]); setSelected([]); setType('web'); setSites(sites.slice(0, 1)); };
   const groups = useMemo<Group[]>(() => {
     if (!built || !parts) return [];
     const range = { start: addDays((comparing ? prevPeriod : period).start, -LEAD_DAYS), end: period.end };
@@ -509,16 +546,21 @@ export default function App() {
           </aside>
           <div className="content">
 
-          {chips.length > 0 && (
+          {built && (
             <div className="chips" role="group" aria-label="Applied filters">
-              <span className="chips-label">Applied</span>
-              {chips.map((c) => (
-                <span key={c.key} className="chip">
-                  {c.text}
-                  <button type="button" aria-label={`Remove: ${c.text}`} title="Remove" onClick={c.clear}>×</button>
+              {chipGroups.map((g) => (
+                <span key={g.name} className="chip-group">
+                  <span className="chips-label">{g.name}</span>
+                  {g.chips.map((c) => (
+                    <span key={c.key} className={'chip' + (c.clear ? '' : ' fixed')} title={c.title ?? c.text}>
+                      {c.color && <i className="dot" style={{ background: c.color }} />}
+                      <span className="chip-text">{c.text}</span>
+                      {c.clear && <button type="button" aria-label={`Remove: ${c.text}`} title="Remove" onClick={c.clear}>×</button>}
+                    </span>
+                  ))}
                 </span>
               ))}
-              {chips.length > 1 && <button type="button" className="chips-clear" onClick={clearAll}>Clear all</button>}
+              {canClear && <button type="button" className="chips-clear" onClick={clearAll} title="Resets URL filter, path level, picked pages, search type and domains; keeps period and comparison">Clear all</button>}
               {showMain && filtered && <span className="chips-count">{fmtInt(cur.pages)} {cur.pages === 1 ? 'URL matches' : 'URLs match'}</span>}
             </div>
           )}
