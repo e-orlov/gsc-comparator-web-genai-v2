@@ -21,7 +21,7 @@ import { emptyUrlRow, sumByUrl, type UrlRow } from './model/table';
 const DEMO = new URLSearchParams(location.search).has('demo');
 // last used settings survive a reload (never used in demo mode)
 type Unit = 'page' | 'section'; // what a row of "Path clusters" stands for
-type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; cmp: Comparison | 'off'; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode; table: TableView; share: ShareBy }>;
+type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; cmp: Comparison | 'off'; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode; table: TableView; share: ShareBy; trend: boolean }>;
 const PREF_KEY = 'gsc_prefs_v1';
 const prefs: Prefs = DEMO ? {} : (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}'); } catch { return {}; } })();
 
@@ -92,6 +92,7 @@ export default function App() {
   const [selected, setSelected] = useState<string[]>([]);
   const [selMode, setSelMode] = useState<SelMode>(prefs.selMode ?? 'sum');
   const [tableView, setTableView] = useState<TableView>(() => readView(prefs.table));
+  const [trendOn, setTrendOn] = useState(prefs.trend !== false);
   const [shareBy, setShareBy] = useState<ShareBy>(prefs.share === 'clicks' ? 'clicks' : 'impressions');
   const [parts, setParts] = useState<{ site: string; built: Built }[] | null>(null); // one per selected property
   const cache = useRef(new Map<string, Built>()); // adding a property does not reload the others
@@ -134,8 +135,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, cmp, table: tableView, share: shareBy } satisfies Prefs));
-  }, [sites, siteMode, type, range, cmp, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, tableView, shareBy]);
+    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, cmp, table: tableView, share: shareBy, trend: trendOn } satisfies Prefs));
+  }, [sites, siteMode, type, range, cmp, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, tableView, shareBy, trendOn]);
 
   /** Leaves the account: the token and everything loaded from Search Console are removed from this browser. */
   const doSignOut = async () => {
@@ -614,8 +615,10 @@ export default function App() {
                 from={period.start}
                 smoothing={win}
                 hidden={hidden}
+                trend={trendOn}
                 previous={comparing ? prevPeriod.start : null}
                 onToggle={toggleSeries}
+                onTrend={() => setTrendOn((t) => !t)}
               />
               <section id="urls" className="block">
                 <h2>URLs <span className="badge src">page-level</span></h2>

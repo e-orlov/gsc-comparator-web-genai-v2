@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import type { IVChart } from '@visactor/vchart';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { SERIES, SHARE, TrendChart, isComparison, isRatioChart, isShare, lineLook, plotted, type ChartMetric, type Group } from './TrendChart';
+import { SERIES, SHARE, TREND_DASH, TREND_OPACITY, TrendChart, isComparison, isRatioChart, isShare, lineLook, plotted, type ChartMetric, type Group } from './TrendChart';
 import { fmtInt, fmtPct } from './theme';
 
 interface Props {
@@ -12,8 +12,10 @@ interface Props {
   from: string;
   smoothing: number;
   hidden: string[];
+  trend: boolean;
   previous: string | null; // first day of the compared period
   onToggle: (source: string) => void;
+  onTrend: () => void;
 }
 
 interface Hover {
@@ -38,7 +40,7 @@ function Sample({ color, dash, opacity }: { color: string; dash: number[]; opaci
 }
 
 /** Which colour or dash stands for what, shown on every chart. A source can be switched on and off here. */
-function Legend({ groups, hidden, onToggle, current, before, share }: { groups: Group[]; hidden: string[]; onToggle: (s: string) => void; current: string; before: string | null; share: boolean }) {
+function Legend({ groups, hidden, onToggle, current, before, share, trend, onTrend }: { groups: Group[]; hidden: string[]; onToggle: (s: string) => void; current: string; before: string | null; share: boolean; trend: boolean; onTrend: () => void }) {
   const compare = isComparison(groups);
   const ink = '#1c2330';
   return (
@@ -49,7 +51,10 @@ function Legend({ groups, hidden, onToggle, current, before, share }: { groups: 
           <Sample {...lineLook(compare, s, 0, false)} {...(compare ? { color: ink } : {})} />{s}
         </button>
       ))}
-      {compare && !share && <span className="legend-gap" />}
+      <button className={'trend-key' + (trend ? '' : ' off')} aria-pressed={trend} title="A straight line through each line of the current period (least squares)" onClick={onTrend}>
+        <Sample color={ink} dash={TREND_DASH} opacity={TREND_OPACITY + 0.2} />Trend
+      </button>
+      {compare && <span className="legend-gap" />}
       {compare && groups.map((g, i) => (
         <span key={g.name} className="url-key"><i style={{ background: lineLook(true, 'Web', i, false).color }} />{g.name}</span>
       ))}
@@ -65,7 +70,7 @@ function Legend({ groups, hidden, onToggle, current, before, share }: { groups: 
 }
 
 /** The three trend charts with one vertical line through all of them and the values of that day in each. */
-export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, hidden, previous, onToggle }: Props) {
+export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, hidden, trend, previous, onToggle, onTrend }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const hosts = useRef<(HTMLDivElement | null)[]>([]);
   const charts = useRef<(IVChart | null)[]>([]);
@@ -135,10 +140,10 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
         <section key={m.id} id={m.anchor ?? m.id} className="block">
           <div className="card wide">
             <h3>{m.title} {badge}{m.extra}</h3>
-            <Legend groups={groups} hidden={hidden} onToggle={onToggle} current={current} before={before} share={isShare(m.id)} />
+            <Legend groups={groups} hidden={hidden} onToggle={onToggle} current={current} before={before} share={isShare(m.id)} trend={trend} onTrend={onTrend} />
             <div className="chart" ref={(el) => (hosts.current[i] = el)}>
               <ErrorBoundary name={m.title} resetKey={resetKey}>
-                <TrendChart groups={groups} from={from} metric={m.id} smoothing={smoothing} hidden={hidden} previous={previous} onReady={(c) => (charts.current[i] = c)} />
+                <TrendChart groups={groups} from={from} metric={m.id} smoothing={smoothing} hidden={hidden} trend={trend} previous={previous} onReady={(c) => (charts.current[i] = c)} />
               </ErrorBoundary>
             </div>
           </div>

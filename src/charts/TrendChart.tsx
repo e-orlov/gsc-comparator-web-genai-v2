@@ -28,6 +28,7 @@ interface Props {
   metric: ChartMetric;
   smoothing: number;
   hidden: string[]; // sources switched off in the shared legend
+  trend: boolean; // a straight least-squares line through every drawn line of the current period
   previous: string | null; // first day of the compared period, drawn as well
   onReady?: (chart: IVChart) => void;
 }
@@ -60,15 +61,35 @@ function columns(days: DayPoint[], metric: ChartMetric, smoothing: number): Reco
   return { Web: m(w), GenAI: m(a), 'Web − GenAI': m(sub(w, a)), [SHARE]: w.map(() => null) };
 }
 
+/** The least-squares line through the known points of a series, drawn from its first to its last known day.
+ *  Fewer than three points make no trend. */
+export function trendLine(col: Col): Col {
+  const pts: [number, number][] = [];
+  col.forEach((v, i) => { if (v !== null) pts.push([i, v]); });
+  if (pts.length < 3) return col.map(() => null);
+  const n = pts.length;
+  const sx = pts.reduce((a, p) => a + p[0], 0), sy = pts.reduce((a, p) => a + p[1], 0);
+  const sxx = pts.reduce((a, p) => a + p[0] * p[0], 0), sxy = pts.reduce((a, p) => a + p[0] * p[1], 0);
+  const d = n * sxx - sx * sx;
+  const slope = d === 0 ? 0 : (n * sxy - sx * sy) / d;
+  const at = (sy - slope * sx) / n;
+  const first = pts[0][0], last = pts[n - 1][0];
+  return col.map((_, i) => (i < first || i > last ? null : at + slope * i));
+}
+
+export const TREND_DASH = [10, 3, 2, 3];
+export const TREND_OPACITY = 0.5; // paler than the lines they describe
+
 export const isComparison = (groups: Group[]) => groups.length > 1 || groups[0].name !== '';
 
 /** How one line looks. Colour: the source, or the URL / level / domain when those are compared (the source is
  *  then the dash pattern). Previous period: dashed like in Search Console, or faded when dashes are taken. */
-export function lineLook(compare: boolean, source: Source, group: number, previous: boolean) {
+export function lineLook(compare: boolean, source: Source, group: number, previous: boolean, trend = false) {
   return {
     color: compare ? URL_COLORS[group % URL_COLORS.length] : SOURCE_COLOR[source],
-    dash: compare ? DASH[source] : previous ? PREV_DASH : DASH.Web,
-    opacity: previous ? (compare ? 0.38 : 0.75) : 1,
+    dash: trend ? TREND_DASH : compare ? DASH[source] : previous ? PREV_DASH : DASH.Web,
+    opacity: trend ? TREND_OPACITY : previous ? (compare ? 0.38 : 0.75) : 1,
+    width: trend ? 1.5 : 2,
   };
 }
 
@@ -93,7 +114,7 @@ export function plotted(groups: Group[], from: string, metric: ChartMetric, smoo
   return { sources, dates, prevDates: before === null ? null : all.slice(before, before + dates.length), rows };
 }
 
-export function TrendChart({ groups, from, metric, smoothing, hidden, previous, onReady }: Props) {
+export function TrendChart({ groups, from, metric, smoothing, hidden, trend, previous, onReady }: Props) {
   const spec = useMemo(() => {
     const compare = isComparison(groups);
     const { sources, dates, rows } = plotted(groups, from, metric, smoothing, hidden, previous);
@@ -111,6 +132,16 @@ export function TrendChart({ groups, from, metric, smoothing, hidden, previous, 
         });
       });
     }
+    // the trends come last, so they lie over the lines they describe
+    if (trend) {
+      rows.forEach((g, gi) => {
+        sources.forEach((s, si) => {
+          const key = [g.name, s, 'trend'].join('|');
+          looks[key] = lineLook(compare, s, gi, false, true);
+          trendLine(g.cols[si]).forEach((value, i) => values.push({ date: dates[i], series: key, value }));
+        });
+      });
+    }
     const color = Object.fromEntries(Object.entries(looks).map(([k, v]) => [k, v.color]));
     const pct = isRatioChart(metric);
     return {
@@ -120,7 +151,7 @@ export function TrendChart({ groups, from, metric, smoothing, hidden, previous, 
       yField: 'value',
       seriesField: 'series',
       color: { specified: color },
-      line: { style: { lineWidth: 2, curveType: 'monotone', lineDash: (d: any) => looks[d.series]?.dash ?? [0, 0], strokeOpacity: (d: any) => looks[d.series]?.opacity ?? 1 } },
+      line: { style: { lineWidth: (d: any) => looks[d.series]?.width ?? 2, curveType: 'monotone', lineDash: (d: any) => looks[d.series]?.dash ?? [0, 0], strokeOpacity: (d: any) => looks[d.series]?.opacity ?? 1 } },
       point: { visible: false },
       legends: [{ visible: false }], // TrendStack draws the legend of each chart
       // the same left axis width and no band padding in every chart: the days line up vertically across all three
@@ -134,6 +165,6 @@ export function TrendChart({ groups, from, metric, smoothing, hidden, previous, 
       animationAppear: ANIM.appear,
       animationUpdate: ANIM.update,
     };
-  }, [groups, from, metric, smoothing, hidden, previous]);
+  }, [groups, from, metric, smoothing, hidden, trend, previous]);
   return <VChart spec={spec as any} onReady={onReady} />;
 }
