@@ -230,3 +230,15 @@ table.mig th:nth-child(2), table.mig td:nth-child(2) { text-align: left; }
 
 .share-by { margin-left: 12px; vertical-align: middle; font-weight: 400; }
 .share-by button { font-size: 12px; padding: 3px 10px; }
+
+.sk-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 0 0 6px; font-size: 13px; }
+.sk-top { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.sk-top select { font-size: 12px; padding: 2px 4px; }
+.sk-slider { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.sk-slider input { width: 180px; }
+.sk-box { width: 100%; min-width: 0; overflow-x: auto; }
+.sk-col { font-size: 11px; fill: var(--muted); }
+.sk-bar { fill: #4b5468; }
+.sk-label { font-size: 11px; fill: var(--ink, #1c2330); paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+.sk-val { fill: var(--muted); }
+.sk-note { margin: 6px 0 0; font-size: 12px; color: var(--muted); }

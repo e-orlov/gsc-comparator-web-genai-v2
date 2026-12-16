@@ -13,6 +13,8 @@ import { Kpis } from './charts/Kpis';
 import { SERIES, isComparison, type ChartMetric, type Group, type Metric, type ShareBy } from './charts/TrendChart';
 import { URL_COLORS, fmtInt } from './charts/theme';
 import { TrendStack } from './charts/TrendStack';
+import { PathSankey } from './charts/PathSankey';
+import type { SankeyBy, SankeySource } from './model/sankey';
 import { csvByDay, csvByUrl, download, type ViewRow } from './export';
 import { Picker, type SelMode } from './Picker';
 import { UrlTable, readView, type TableView } from './UrlTable';
@@ -21,7 +23,7 @@ import { emptyUrlRow, sumByUrl, type UrlRow } from './model/table';
 const DEMO = new URLSearchParams(location.search).has('demo');
 // last used settings survive a reload (never used in demo mode)
 type Unit = 'page' | 'section'; // what a row of "Path clusters" stands for
-type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; cmp: Comparison | 'off'; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode; table: TableView; share: ShareBy; trend: boolean }>;
+type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; cmp: Comparison | 'off'; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode; table: TableView; share: ShareBy; trend: boolean; flow: SankeyBy }>;
 const PREF_KEY = 'gsc_prefs_v1';
 const prefs: Prefs = DEMO ? {} : (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}'); } catch { return {}; } })();
 
@@ -92,6 +94,7 @@ export default function App() {
   const [selected, setSelected] = useState<string[]>([]);
   const [selMode, setSelMode] = useState<SelMode>(prefs.selMode ?? 'sum');
   const [tableView, setTableView] = useState<TableView>(() => readView(prefs.table));
+  const [flowBy, setFlowBy] = useState<SankeyBy>(prefs.flow === 'clicks' ? 'clicks' : 'impressions');
   const [trendOn, setTrendOn] = useState(prefs.trend !== false);
   const [shareBy, setShareBy] = useState<ShareBy>(prefs.share === 'clicks' ? 'clicks' : 'impressions');
   const [parts, setParts] = useState<{ site: string; built: Built }[] | null>(null); // one per selected property
@@ -135,8 +138,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, cmp, table: tableView, share: shareBy, trend: trendOn } satisfies Prefs));
-  }, [sites, siteMode, type, range, cmp, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, tableView, shareBy, trendOn]);
+    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, cmp, table: tableView, share: shareBy, trend: trendOn, flow: flowBy } satisfies Prefs));
+  }, [sites, siteMode, type, range, cmp, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, tableView, shareBy, trendOn, flowBy]);
 
   /** Leaves the account: the token and everything loaded from Search Console are removed from this browser. */
   const doSignOut = async () => {
@@ -234,6 +237,24 @@ export default function App() {
       return h;
     });
   }, [levelRows, selected, unit]);
+  // the path flow shows every level itself, so the path level of the sidebar does not apply; the URL filter and the picked pages or sections do
+  const pathRows = useMemo(() => {
+    if (!selected.length) return urlRows;
+    if (unit === 'page') {
+      const set = new Set(selected);
+      return urlRows.filter((r) => set.has(r.page));
+    }
+    const hit = new Map<string, boolean>();
+    return urlRows.filter((r) => {
+      let h = hit.get(r.page);
+      if (h === undefined) hit.set(r.page, (h = selected.some((k) => inSection(r.page, k))));
+      return h;
+    });
+  }, [urlRows, selected, unit]);
+  const sankeySources = useMemo<SankeySource[]>(() => {
+    const keep = new Set(pathRows);
+    return (parts ?? []).map((p) => ({ id: p.site, label: label(p.site), rows: p.built.rows.filter((r) => keep.has(r)) }));
+  }, [parts, pathRows]);
   const urlList = useMemo(() => {
     const m = new Map<string, number>();
     const keys = new Map<string, string[]>();
@@ -620,6 +641,9 @@ export default function App() {
                 onToggle={toggleSeries}
                 onTrend={() => setTrendOn((t) => !t)}
               />
+              <section id="paths" className="block">
+                <PathSankey sources={sankeySources} period={period} skipLang={skipLang} by={flowBy} onBy={setFlowBy} badge={<span className="badge src">page-level</span>} />
+              </section>
               <section id="urls" className="block">
                 <h2>URLs <span className="badge src">page-level</span></h2>
                 {!filtered && warnTag}
