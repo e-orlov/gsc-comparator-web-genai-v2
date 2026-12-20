@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import type { IVChart } from '@visactor/vchart';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { SERIES, SHARE, TREND_DASH, TREND_OPACITY, TrendChart, isComparison, isRatioChart, isShare, isSplit, lineLook, plotted, type ChartMetric, type Group } from './TrendChart';
+import { MIN_CLICKS, MIN_IMPRESSIONS, SERIES, SHARE, TREND_DASH, TREND_OPACITY, TrendChart, isComparison, isRatioChart, isShare, isSplit, lineLook, plotted, type ChartMetric, type Group } from './TrendChart';
 import { GROUP_MARKS, fmtInt, fmtPct } from './theme';
 
 interface Props {
@@ -13,9 +13,11 @@ interface Props {
   smoothing: number;
   hidden: string[];
   trend: boolean;
+  log: boolean;
   previous: string | null; // first day of the compared period
   onToggle: (source: string) => void;
   onTrend: () => void;
+  onLog: () => void;
 }
 
 interface Hover {
@@ -40,7 +42,7 @@ function Sample({ color, dash, opacity }: { color: string; dash: number[]; opaci
 }
 
 /** Which colour or dash stands for what, shown on every chart. A source can be switched on and off here. */
-function Legend({ groups, hidden, onToggle, current, before, share, trend, onTrend }: { groups: Group[]; hidden: string[]; onToggle: (s: string) => void; current: string; before: string | null; share: boolean; trend: boolean; onTrend: () => void }) {
+function Legend({ groups, hidden, onToggle, current, before, share, trend, onTrend, count, log, onLog }: { groups: Group[]; hidden: string[]; onToggle: (s: string) => void; current: string; before: string | null; share: boolean; trend: boolean; onTrend: () => void; count: boolean; log: boolean; onLog: () => void }) {
   const compare = isComparison(groups); // the lines have names
   const split = isSplit(groups); // and there are several of them
   const ink = '#1c2330';
@@ -52,9 +54,20 @@ function Legend({ groups, hidden, onToggle, current, before, share, trend, onTre
           <Sample {...lineLook(split, s, 0, false)} {...(split ? { color: ink } : {})} />{s}
         </button>
       ))}
-      <button className={'trend-key' + (trend ? '' : ' off')} aria-pressed={trend} title="A straight line through each line of the current period (least squares)" onClick={onTrend}>
+      <button
+        className={'trend-key' + (trend ? '' : ' off')}
+        aria-pressed={trend}
+        disabled={count && log}
+        title={count && log ? 'A straight trend line means nothing on a log scale: switch the log scale off' : 'A straight line through each line of the current period (least squares)'}
+        onClick={onTrend}
+      >
         <Sample color={ink} dash={TREND_DASH} opacity={TREND_OPACITY + 0.2} />Trend
       </button>
+      {count && (
+        <button className={'log-key' + (log ? '' : ' off')} aria-pressed={log} title="Compresses the big values so that small lines stay visible next to big ones" onClick={onLog}>
+          Log scale
+        </button>
+      )}
       {compare && <span className="legend-gap" />}
       {compare && groups.map((g, i) => (
         <span key={g.name} className="url-key">{split && <i style={{ background: GROUP_MARKS[i] }} />}{g.name}</span>
@@ -70,8 +83,22 @@ function Legend({ groups, hidden, onToggle, current, before, share, trend, onTre
   );
 }
 
+/** What a chart cannot say by itself: why it shows one source, why a day has no ratio, that there is no GenAI at all. */
+function chartNotes(id: ChartMetric, d: ReturnType<typeof plotted>, split: boolean, hidden: string[], first: boolean): string[] {
+  const notes: string[] = [];
+  const what = id === 'share-clicks' ? 'clicks' : id === 'share-impressions' ? 'impressions' : id === 'ctr' ? 'impressions' : id;
+  // several compared lines with every source on are too many: one source is shown at first, the rest is a click away
+  if (first && split && !isShare(id) && SERIES.length - hidden.length === 1) notes.push('One source at a time keeps compared lines readable. Switch a second one on to see what that does.');
+  const ai = d.sources.indexOf(isShare(id) ? SHARE : 'GenAI');
+  // on a ratio chart an empty (null) day only means "too little behind it", not "no GenAI": there only real zeros count
+  const none = (v: number | null) => (id === 'clicks' || id === 'impressions' ? v === null || v === 0 : v === 0);
+  if (ai >= 0 && d.rows.every((g) => g.cols[ai].every(none))) notes.push(`No GenAI ${what} in this selection and period.`);
+  if (d.thinDays > 0) notes.push(`Pale dotted line: days with fewer than ${id === 'share-clicks' ? MIN_CLICKS + ' clicks' : MIN_IMPRESSIONS + ' impressions'} behind this ratio. The numbers are right, but one more click or impression would move the percentage a lot.`);
+  return notes;
+}
+
 /** The three trend charts with one vertical line through all of them and the values of that day in each. */
-export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, hidden, trend, previous, onToggle, onTrend }: Props) {
+export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, hidden, trend, log, previous, onToggle, onTrend, onLog }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const hosts = useRef<(HTMLDivElement | null)[]>([]);
   const charts = useRef<(IVChart | null)[]>([]);
@@ -126,11 +153,14 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
       return [true, false].flatMap((old) =>
         rows.flatMap((g, gi) =>
           sources.map((s, si) => {
-            const value = (old ? g.prev : g.cols)?.[si][hover!.index];
+            const firm = (old ? g.prev : g.cols)?.[si][hover!.index];
+            const weak = !old && (firm === null || firm === undefined) ? g.soft[si][hover!.index] : null;
+            const raw = weak ?? firm;
+            const value = log && !isRatioChart(m.id) && raw !== null && raw !== undefined ? Math.max(raw, 1) : raw; // the log axis starts at 1
             const y = value === null || value === undefined || !chart ? null : chart.convertValueToPosition(value, { axisIndex: 0 }, true);
             if (typeof y !== 'number') return null;
             const { color, opacity } = lineLook(split, s, gi, old);
-            return <div key={[m.id, gi, s, old].join('|')} className="day-dot" style={{ left: hover!.x, top: hover!.hosts[i].top + y, background: color, opacity }} />;
+            return <div key={[m.id, gi, s, old].join('|')} className="day-dot" style={{ left: hover!.x, top: hover!.hosts[i].top + y, background: color, opacity: weak !== null ? 0.5 : opacity }} />;
           }),
         ),
       );
@@ -138,25 +168,32 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
 
   return (
     <div ref={root} className="stack" onPointerDown={move} onPointerMove={move} onPointerLeave={() => setHover(null)}>
-      {metrics.map((m, i) => (
-        <section key={m.id} id={m.anchor ?? m.id} className="block">
-          <div className="card wide">
-            <h3>{m.title} {badge}{m.extra}</h3>
-            <Legend groups={groups} hidden={hidden} onToggle={onToggle} current={current} before={before} share={isShare(m.id)} trend={trend} onTrend={onTrend} />
-            <div className="chart" ref={(el) => (hosts.current[i] = el)}>
-              <ErrorBoundary name={m.title} resetKey={resetKey}>
-                <TrendChart groups={groups} from={from} metric={m.id} smoothing={smoothing} hidden={hidden} trend={trend} previous={previous} onReady={(c) => (charts.current[i] = c)} />
-              </ErrorBoundary>
+      {metrics.map((m, i) => {
+        const count = !isRatioChart(m.id);
+        const notes = chartNotes(m.id, data[i], split, hidden, i === 0);
+        return (
+          <section key={m.id} id={m.anchor ?? m.id} className="block">
+            <div className="card wide">
+              <h3>{m.title} {badge}{m.extra}</h3>
+              <Legend groups={groups} hidden={hidden} onToggle={onToggle} current={current} before={before} share={isShare(m.id)} trend={trend} onTrend={onTrend} count={count} log={log} onLog={onLog} />
+              {notes.length > 0 && <div className="chart-notes">{notes.map((n) => <span key={n}>{n}</span>)}</div>}
+              <div className="chart" ref={(el) => (hosts.current[i] = el)}>
+                <ErrorBoundary name={m.title} resetKey={resetKey}>
+                  <TrendChart groups={groups} from={from} metric={m.id} smoothing={smoothing} hidden={hidden} trend={trend} log={log} previous={previous} onReady={(c) => (charts.current[i] = c)} />
+                </ErrorBoundary>
+              </div>
             </div>
-          </div>
-        </section>
-      ))}
+          </section>
+        );
+      })}
       {hover && day && (
         <>
           <div className="day-line" style={{ left: hover.x, top: hover.top, height: hover.bottom - hover.top }} />
           {dots()}
           {metrics.map((m, i) => {
             const fmt = (v: number | null) => (isRatioChart(m.id) ? fmtPct(v, 2) : fmtInt(v));
+            // a day with too little behind its ratio shows the value with a "~" and in the pale colour of its line
+            const cell = (firm: number | null, weak: number | null) => (firm === null && weak !== null ? <span className="weak" title="Too little behind this ratio">~{fmt(weak)}</span> : fmt(firm));
             const { sources, rows, prevDates } = data[i];
             const prevDay = prevDates?.[hover.index];
             const onLeft = hover.x > hover.width / 2;
@@ -177,7 +214,7 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
                             <td className="name"><div className="item">{split && <i className="group-mark" style={{ background: GROUP_MARKS[gi] }} />}<span>{clip(g.name)}</span></div></td>
                             {sources.map((s, si) => (
                               <td key={s}>
-                                {fmt(g.cols[si][hover.index])}
+                                {cell(g.cols[si][hover.index], g.soft[si][hover.index])}
                                 {g.prev && <div className="was">{fmt(g.prev[si][hover.index])}</div>}
                               </td>
                             ))}
@@ -186,7 +223,7 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
                       : sources.map((s, si) => (
                           <tr key={s}>
                             <td className="name"><Sample {...lineLook(false, s, 0, false)} />{s}</td>
-                            <td>{fmt(rows[0].cols[si][hover.index])}</td>
+                            <td>{cell(rows[0].cols[si][hover.index], rows[0].soft[si][hover.index])}</td>
                             {rows[0].prev && <td className="muted">{fmt(rows[0].prev[si][hover.index])}</td>}
                           </tr>
                         ))}

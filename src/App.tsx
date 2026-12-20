@@ -7,7 +7,7 @@ import { buildRows, mergeBuilt, type Built } from './model/rows';
 import {
   compileUrlFilter, dailyFromMap, dailySeries, filterRows, inSection, languageShare, pathLevel, sectionsOf, totalsFor, totalsFromDays, totalsFromMap, type UrlFilter, type UrlMode, urlFilterError,
 } from './model/aggregate';
-import { AI_START, PRESETS, addDays, lastFinalDate, periodProblem, presetLabel, presetPeriod, comparisonPeriod, comparisonProblem, type Comparison, type Preset } from './lib/dates';
+import { AI_START, PRESETS, addDays, lastFinalDate, periodLength, periodProblem, presetLabel, presetPeriod, comparisonPeriod, comparisonProblem, type Comparison, type Preset } from './lib/dates';
 import { makeDemoRaw } from './demo';
 import { Kpis } from './charts/Kpis';
 import { SERIES, isComparison, type ChartMetric, type Group, type Metric, type ShareBy } from './charts/TrendChart';
@@ -19,11 +19,12 @@ import { csvByDay, csvByUrl, download, type ViewRow } from './export';
 import { Picker, type SelMode } from './Picker';
 import { UrlTable, readView, type TableView } from './UrlTable';
 import { emptyUrlRow, sumByUrl, sumRows, type UrlRow } from './model/table';
+import { CLICK_RATES, activePages, clicksNeeded, type ClickRate } from './model/activity';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 // last used settings survive a reload (never used in demo mode)
 type Unit = 'page' | 'section'; // what a row of "Path clusters" stands for
-type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; cmp: Comparison | 'off'; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode; table: TableView; share: ShareBy; trend: boolean; flow: SankeyBy }>;
+type Prefs = Partial<{ site: string; sites: string[]; siteMode: SelMode; type: SearchType; range: Preset; compare: boolean; cmp: Comparison | 'off'; hidden: string[]; smoothing: number; levels: number[]; levelMode: SelMode; unit: Unit; langChoice: Record<string, boolean>; selMode: SelMode; table: TableView; share: ShareBy; trend: boolean; flow: SankeyBy; hiddenSplit: string[]; trendSplit: boolean; log: boolean }>;
 const PREF_KEY = 'gsc_prefs_v1';
 const prefs: Prefs = DEMO ? {} : (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}'); } catch { return {}; } })();
 
@@ -78,9 +79,14 @@ export default function App() {
   // `compare` was the on/off setting of earlier versions
   const [cmp, setCmp] = useState<Comparison | 'off'>(prefs.cmp ?? (prefs.compare === false ? 'off' : 'pop'));
   const [hidden, setHidden] = useState<string[]>(prefs.hidden ?? []);
+  // Several compared lines get their own choice of sources, with one source on at first: three sources of four lines
+  // each, with trends and a previous period, are up to 36 lines. A single line keeps the choice it always had.
+  const [hiddenSplit, setHiddenSplit] = useState<string[]>(Array.isArray(prefs.hiddenSplit) ? prefs.hiddenSplit : ['GenAI', 'Web − GenAI']);
+  const [trendSplit, setTrendSplit] = useState(prefs.trendSplit === true);
+  const [logScale, setLogScale] = useState(prefs.log === true);
   // the legends of all charts share this; the last visible series cannot be switched off
   const toggleSeries = (s: string) =>
-    setHidden((h) => (h.includes(s) ? h.filter((x) => x !== s) : h.length < SERIES.length - 1 ? [...h, s] : h));
+    (splitLines ? setHiddenSplit : setHidden)((h) => (h.includes(s) ? h.filter((x) => x !== s) : h.length < SERIES.length - 1 ? [...h, s] : h));
   const [smoothing, setSmoothing] = useState([1, 7, 28].includes(prefs.smoothing!) ? prefs.smoothing! : 7);
   const [urlF, setUrlF] = useState<UrlFilter>({ mode: 'all', text: '' });
   const [levels, setLevels] = useState<number[]>(prefs.levels?.length ? prefs.levels : [0]);
@@ -138,8 +144,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, cmp, table: tableView, share: shareBy, trend: trendOn, flow: flowBy } satisfies Prefs));
-  }, [sites, siteMode, type, range, cmp, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, tableView, shareBy, trendOn, flowBy]);
+    if (!DEMO) localStorage.setItem(PREF_KEY, JSON.stringify({ sites, siteMode, type, range, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, cmp, table: tableView, share: shareBy, trend: trendOn, flow: flowBy, hiddenSplit, trendSplit, log: logScale } satisfies Prefs));
+  }, [sites, siteMode, type, range, cmp, hidden, smoothing, levels, levelMode, unit, langChoice, selMode, tableView, shareBy, trendOn, flowBy, hiddenSplit, trendSplit, logScale]);
 
   /** Leaves the account: the token and everything loaded from Search Console are removed from this browser. */
   const doSignOut = async () => {
@@ -211,7 +217,12 @@ export default function App() {
   }, [signed, sitesKey, type, range, comparison]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // URL filter first, then the path level, then the pages or sections picked in the list
-  const urlRows = useMemo(() => (built ? filterRows(built.rows, urlF) : []), [built, urlF]);
+  const [rate, setRate] = useState<ClickRate>('all'); // how often a URL needs clicks to stay in; not remembered, like the URL filter
+  const textRows = useMemo(() => (built ? filterRows(built.rows, urlF) : []), [built, urlF]);
+  const urlRows = useMemo(() => {
+    const keep = activePages(textRows, rate, period, comparing ? prevPeriod : null);
+    return keep ? textRows.filter((r) => keep.has(r.page)) : textRows;
+  }, [textRows, rate, period, comparing, prevPeriod]);
   const levelOf = useMemo(() => {
     const m = new Map<string, number>();
     for (const r of urlRows) if (!m.has(r.page)) m.set(r.page, pathLevel(r.page, skipLang));
@@ -274,7 +285,7 @@ export default function App() {
 
   // KPIs and charts use the exact property totals (as Search Console shows them); any URL
   // filter needs page data, so those views fall back to page-level rows
-  const filtered = (urlF.mode !== 'all' && urlF.text.trim() !== '') || !allLevels || comparingLevels || selected.length > 0;
+  const filtered = (urlF.mode !== 'all' && urlF.text.trim() !== '') || rate !== 'all' || !allLevels || comparingLevels || selected.length > 0;
   const exact = !!built && !filtered;
   const urlErr = urlFilterError(urlF);
   const urlOn = urlF.mode !== 'all' && urlF.text.trim() !== '';
@@ -334,8 +345,20 @@ export default function App() {
   if (urlOn) {
     chipGroups.push({ name: 'URL filter', chips: [{ key: 'url', text: `${URL_MODES.find((m) => m.v === urlF.mode)!.t}: ${urlF.text.trim()}`, clear: () => setUrlF({ mode: 'all', text: '' }) }] });
   }
-  const canClear = urlOn || levels.some((l) => l !== 0) || selected.length > 0 || type !== 'web' || sites.length > 1;
-  const clearAll = () => { setUrlF({ mode: 'all', text: '' }); setLevels([0]); setSelected([]); setType('web'); setSites(sites.slice(0, 1)); };
+  if (rate !== 'all') {
+    const days = periodLength(period);
+    chipGroups.push({
+      name: 'Clicks',
+      chips: [{
+        key: 'rate',
+        text: `${CLICK_RATES.find((r) => r.v === rate)!.t}: ${fmtInt(clicksNeeded(rate, period))}+ clicks in ${days} days`,
+        title: comparing ? `Also kept: URLs that reach ${fmtInt(clicksNeeded(rate, prevPeriod))}+ clicks in the compared period (${periodLength(prevPeriod)} days)` : undefined,
+        clear: () => setRate('all'),
+      }],
+    });
+  }
+  const canClear = urlOn || rate !== 'all' || levels.some((l) => l !== 0) || selected.length > 0 || type !== 'web' || sites.length > 1;
+  const clearAll = () => { setUrlF({ mode: 'all', text: '' }); setRate('all'); setLevels([0]); setSelected([]); setType('web'); setSites(sites.slice(0, 1)); };
   const groups = useMemo<Group[]>(() => {
     if (!built || !parts) return [];
     const range = { start: addDays((comparing ? prevPeriod : period).start, -LEAD_DAYS), end: period.end };
@@ -357,6 +380,8 @@ export default function App() {
     }
     return [{ name: '', days: exact ? dailyFromMap(built.totals, range) : dailySeries(rows, range, built.totals) }];
   }, [rows, period, exact, built, parts, comparingUrls, comparingLevels, comparingSites, selected, unit, levels, levelOf, comparing, prevPeriod]); // prettier-ignore
+
+  const splitLines = groups.length > 1; // several compared lines: the charts keep their own, quieter settings
 
   // one card row for every line the charts compare, added up from the same daily values
   const items = useMemo(
@@ -532,6 +557,11 @@ export default function App() {
               </span>
               {urlErr && <span className="field-err" role="alert">Not a valid regex: {urlErr}</span>}
             </div>
+            <label>Clicks per URL
+              <select value={rate} aria-label="Minimum clicks per URL" title="Keeps the URLs that get at least one click a day, a week or a month on average over the period" onChange={(e) => setRate(e.target.value as ClickRate)}>
+                {CLICK_RATES.map((r) => <option key={r.v} value={r.v}>{r.t}</option>)}
+              </select>
+            </label>
             <label>Search type
               <select value={type} onChange={(e) => setType(e.target.value as SearchType)}>
                 {TYPES.map((t) => <option key={t.v} value={t.v}>{t.t}</option>)}
@@ -612,7 +642,7 @@ export default function App() {
             </div>
           )}
           {!progress && noMatch && (
-            <div className="empty"><b>No pages match the current URL and path filters.</b></div>
+            <div className="empty"><b>No pages match the current URL, click and path filters.</b></div>
           )}
 
           {showMain && (
@@ -643,11 +673,13 @@ export default function App() {
                 groups={groups}
                 from={period.start}
                 smoothing={win}
-                hidden={hidden}
-                trend={trendOn}
+                hidden={splitLines ? hiddenSplit : hidden}
+                trend={splitLines ? trendSplit : trendOn}
+                log={logScale}
                 previous={comparing ? prevPeriod.start : null}
                 onToggle={toggleSeries}
-                onTrend={() => setTrendOn((t) => !t)}
+                onTrend={() => (splitLines ? setTrendSplit : setTrendOn)((t) => !t)}
+                onLog={() => setLogScale((l) => !l)}
               />
               <section id="paths" className="block">
                 <PathSankey sources={sankeySources} period={period} skipLang={skipLang} by={flowBy} onBy={setFlowBy} badge={<span className="badge src">page-level</span>} />
@@ -660,7 +692,7 @@ export default function App() {
                   lines={items}
                   whole={whole}
                   wholeByTab={wholeByTab}
-                  narrowed={(urlOn && !urlErr) || !allLevels || comparingLevels || selected.length > 0}
+                  narrowed={(urlOn && !urlErr) || rate !== 'all' || !allLevels || comparingLevels || selected.length > 0}
                   tabs={!(comparingUrls && unit === 'page')}
                   versus={comparing ? (comparison === 'yoy' ? 'vs a year earlier' : 'vs previous period') : null}
                   view={tableView}

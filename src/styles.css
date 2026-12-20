@@ -248,3 +248,9 @@ table.mig th:nth-child(2), table.mig td:nth-child(2) { text-align: left; }
 
 .group-mark { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
 .cl-item input:disabled + .cl-url { opacity: .45; }
+
+.chart-notes { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 0 4px 4px; font-size: 12px; color: var(--muted); }
+.legend .log-key.off { opacity: .55; }
+.legend button:disabled { opacity: .35; cursor: not-allowed; }
+
+.day-box .weak { opacity: 0.6; font-style: italic; }
