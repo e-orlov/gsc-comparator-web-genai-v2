@@ -245,3 +245,6 @@ table.mig th:nth-child(2), table.mig td:nth-child(2) { text-align: left; }
 
 .url-tools .seg.base button { font-size: 12px; padding: 2px 8px; }
 .url-tools .seg.base button:disabled { opacity: .45; }
+
+.group-mark { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
+.cl-item input:disabled + .cl-url { opacity: .45; }

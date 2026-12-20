@@ -11,7 +11,7 @@ import { AI_START, PRESETS, addDays, lastFinalDate, periodProblem, presetLabel, 
 import { makeDemoRaw } from './demo';
 import { Kpis } from './charts/Kpis';
 import { SERIES, isComparison, type ChartMetric, type Group, type Metric, type ShareBy } from './charts/TrendChart';
-import { URL_COLORS, fmtInt } from './charts/theme';
+import { GROUP_MARKS, MAX_LINES, fmtInt } from './charts/theme';
 import { TrendStack } from './charts/TrendStack';
 import { PathSankey } from './charts/PathSankey';
 import type { SankeyBy, SankeySource } from './model/sankey';
@@ -294,7 +294,8 @@ export default function App() {
   // every setting that decides which numbers are on screen, shown once above the charts and the table.
   // Lines that are compared carry the colour they have in the charts and on the cards.
   type Chip = { key: string; text: string; title?: string; color?: string; clear?: () => void };
-  const colorAt = (on: boolean, i: number) => (on && i < URL_COLORS.length ? URL_COLORS[i] : undefined);
+  // a mark only where there are several lines to tell apart
+  const colorAt = (on: boolean, i: number, n: number) => (on && n > 1 && i < MAX_LINES ? GROUP_MARKS[i] : undefined);
   const lineNote = (on: boolean, n: number) => (n < 2 ? '' : on ? ', compared' : ', added up');
   const chipGroups: { name: string; chips: Chip[] }[] = [];
   chipGroups.push({
@@ -308,7 +309,7 @@ export default function App() {
   chipGroups.push({
     name: `Domain${sites.length > 1 ? 's' : ''}${lineNote(comparingSites, sites.length)}`,
     chips: sites.map((x, i) => ({
-      key: 'site' + x, text: label(x), color: colorAt(comparingSites, i),
+      key: 'site' + x, text: label(x), color: colorAt(comparingSites, i, sites.length),
       clear: sites.length > 1 ? () => { setSites(sites.filter((y) => y !== x)); setSelected([]); } : undefined,
     })),
   });
@@ -316,7 +317,7 @@ export default function App() {
     chipGroups.push({
       name: `Path level${lineNote(comparingLevels, levels.length)}`,
       chips: [...levels].sort().map((l, i) => ({
-        key: 'level' + l, text: levelName(l) === '/' ? '/ (all URLs)' : levelName(l), color: colorAt(comparingLevels, i),
+        key: 'level' + l, text: levelName(l) === '/' ? '/ (all URLs)' : levelName(l), color: colorAt(comparingLevels, i, levels.length),
         clear: () => { const rest = levels.filter((x) => x !== l); setLevels(rest.length ? rest : [0]); setSelected([]); },
       })),
     });
@@ -325,7 +326,7 @@ export default function App() {
     chipGroups.push({
       name: `${unit === 'page' ? 'Page' : 'Section'}${selected.length > 1 ? 's' : ''}${lineNote(comparingUrls, selected.length)}`,
       chips: selected.map((u, i) => ({
-        key: 'sel' + u, text: short(u) + (unit === 'section' ? '/*' : ''), title: u, color: colorAt(comparingUrls, i),
+        key: 'sel' + u, text: short(u) + (unit === 'section' ? '/*' : ''), title: u, color: colorAt(comparingUrls, i, selected.length),
         clear: () => setSelected(selected.filter((x) => x !== u)),
       })),
     });
@@ -340,7 +341,7 @@ export default function App() {
     const range = { start: addDays((comparing ? prevPeriod : period).start, -LEAD_DAYS), end: period.end };
     const series = (name: string, subset: typeof rows) => ({ name, days: dailySeries(subset, range, built.totals) });
     if (comparingUrls) {
-      return selected.slice(0, URL_COLORS.length).map((u) =>
+      return selected.slice(0, MAX_LINES).map((u) =>
         unit === 'page' ? series(short(u), rows.filter((r) => r.page === u)) : series(short(u) + '/*', rows.filter((r) => inSection(r.page, u))),
       );
     }
@@ -349,7 +350,7 @@ export default function App() {
     }
     if (comparingSites) {
       const keep = new Set(rows);
-      return parts.slice(0, URL_COLORS.length).map((p) => ({
+      return parts.slice(0, MAX_LINES).map((p) => ({
         name: label(p.site),
         days: exact ? dailyFromMap(p.built.totals, range) : dailySeries(p.built.rows.filter((r) => keep.has(r)), range, p.built.totals),
       }));
@@ -361,7 +362,7 @@ export default function App() {
   const items = useMemo(
     () =>
       groups.length && isComparison(groups)
-        ? groups.map((g, i) => ({ name: g.name, color: URL_COLORS[i % URL_COLORS.length], cur: totalsFromDays(g.days, period), prev: comparing ? totalsFromDays(g.days, prevPeriod) : null }))
+        ? groups.map((g, i) => ({ name: g.name, color: groups.length > 1 ? GROUP_MARKS[i] : '', cur: totalsFromDays(g.days, period), prev: comparing ? totalsFromDays(g.days, prevPeriod) : null }))
         : [],
     [groups, period, prevPeriod, comparing],
   );
@@ -373,13 +374,13 @@ export default function App() {
     if (comparingSites) {
       // a URL that two properties hold has one row for each, with that property's numbers
       const keep = new Set(rows);
-      return parts.slice(0, URL_COLORS.length).flatMap((p, i) =>
+      return parts.slice(0, MAX_LINES).flatMap((p, i) =>
         sumByUrl(p.built.rows.filter((r) => keep.has(r)), period, before).map((u) => ({ ...u, lines: [i] })),
       );
     }
     const all = sumByUrl(rows, period, before);
     if (comparingUrls) {
-      const keys = selected.slice(0, URL_COLORS.length);
+      const keys = selected.slice(0, MAX_LINES);
       if (unit === 'page') {
         // the order of the lines; a picked URL without data here still has its line and its row
         const byUrl = new Map(all.map((u) => [u.url, u]));
@@ -397,7 +398,7 @@ export default function App() {
   // the whole of the "% of all" columns: every page of the selected domains, no filter applied
   const whole = useMemo(() => sumRows(built?.rows ?? [], period), [built, period]);
   const wholeByTab = useMemo(
-    () => (comparingSites ? (parts ?? []).slice(0, URL_COLORS.length).map((p) => sumRows(p.built.rows, period)) : null),
+    () => (comparingSites ? (parts ?? []).slice(0, MAX_LINES).map((p) => sumRows(p.built.rows, period)) : null),
     [parts, period, comparingSites],
   );
 
@@ -469,7 +470,7 @@ export default function App() {
                 matches={(v, q) => label(v).toLowerCase().includes(q.trim().toLowerCase())}
                 selected={sites}
                 mode={siteMode}
-                maxCompare={URL_COLORS.length}
+                maxCompare={MAX_LINES}
                 required
                 onSelect={(v) => { setSites(v); setSelected([]); }}
                 onMode={setSiteMode}
@@ -483,7 +484,7 @@ export default function App() {
                   items={LEVELS.map((l) => ({ value: String(l.v), text: l.v === 0 ? '/ (all URLs)' : l.t }))}
                   selected={levels.map(String)}
                   mode={levelMode}
-                  maxCompare={URL_COLORS.length}
+                  maxCompare={MAX_LINES}
                   required
                   onSelect={(v) => { setLevels(v.map(Number)); setSelected([]); }}
                   onMode={setLevelMode}
@@ -509,7 +510,7 @@ export default function App() {
               matches={(u, q) => compileUrlFilter({ mode: 'contains', text: q })(u)}
               selected={selected}
               mode={selMode}
-              maxCompare={URL_COLORS.length}
+              maxCompare={MAX_LINES}
               onSelect={setSelected}
               onMode={setSelMode}
             />

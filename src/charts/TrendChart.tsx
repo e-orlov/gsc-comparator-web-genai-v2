@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { VChart } from '@visactor/react-vchart';
 import type { IVChart } from '@visactor/vchart';
 import { rolling, type DayPoint } from '../model/aggregate';
-import { COLORS, URL_COLORS, fmtCompact, fmtPct, ANIM } from './theme';
+import { COLORS, SHADES, fmtCompact, fmtPct, ANIM } from './theme';
 
 export type Metric = 'clicks' | 'impressions' | 'ctr';
 /** The fourth chart: GenAI / Web, by clicks or by impressions. It has one line per group, no sources. */
@@ -81,12 +81,15 @@ export const TREND_DASH = [10, 3, 2, 3];
 export const TREND_OPACITY = 0.5; // paler than the lines they describe
 
 export const isComparison = (groups: Group[]) => groups.length > 1 || groups[0].name !== '';
+/** More than one line per source: only then do shades and dashes have to tell the lines apart. */
+export const isSplit = (groups: Group[]) => groups.length > 1;
 
 /** How one line looks. Colour: the source, or the URL / level / domain when those are compared (the source is
  *  then the dash pattern). Previous period: dashed like in Search Console, or faded when dashes are taken. */
 export function lineLook(compare: boolean, source: Source, group: number, previous: boolean, trend = false) {
+  const shades = SHADES[source === SHARE ? 'GenAI' : source];
   return {
-    color: compare ? URL_COLORS[group % URL_COLORS.length] : SOURCE_COLOR[source],
+    color: compare ? shades[group % shades.length] : SOURCE_COLOR[source],
     dash: trend ? TREND_DASH : compare ? DASH[source] : previous ? PREV_DASH : DASH.Web,
     opacity: trend ? TREND_OPACITY : previous ? (compare ? 0.38 : 0.75) : 1,
     width: trend ? 1.5 : 2,
@@ -116,7 +119,7 @@ export function plotted(groups: Group[], from: string, metric: ChartMetric, smoo
 
 export function TrendChart({ groups, from, metric, smoothing, hidden, trend, previous, onReady }: Props) {
   const spec = useMemo(() => {
-    const compare = isComparison(groups);
+    const compare = isSplit(groups);
     const { sources, dates, rows } = plotted(groups, from, metric, smoothing, hidden, previous);
     const looks: Record<string, ReturnType<typeof lineLook>> = {};
     const values: { date: string; series: string; value: number | null }[] = [];

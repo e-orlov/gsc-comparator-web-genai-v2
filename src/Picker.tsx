@@ -42,6 +42,7 @@ export function Picker({ title, noun, items, matches, extra, selected, mode, max
   const rest = found.filter((i) => !selected.includes(i.value)).slice(0, SHOWN);
   // a short list keeps its natural order
   const list = matches ? [...selected.map((v) => byValue.get(v) ?? { value: v, text: v, count: 0 }), ...rest] : items;
+  const full = mode === 'compare' && selected.length >= maxCompare; // no further line can be compared
   const toggle = (v: string) => {
     const next = selected.includes(v) ? selected.filter((x) => x !== v) : [...selected, v];
     if (next.length || !required) onSelect(next);
@@ -63,13 +64,13 @@ export function Picker({ title, noun, items, matches, extra, selected, mode, max
         {matches && <input value={q} placeholder={`search ${noun}`} onChange={(e) => setQ(e.target.value)} />}
         <div className="muted small">
           {matches && <>{fmtInt(found.length)} {noun}s</>}{matches && found.length > SHOWN ? `, top ${SHOWN} by clicks shown: search to find others` : ''}
-          {mode === 'compare' && selected.length > maxCompare ? ` · charts, cards and the table show the first${maxCompare} selected` : ''}
+          {mode === 'compare' && selected.length > maxCompare ? ` · charts, cards and the table show the first ${maxCompare} selected` : ''}
         </div>
         <div className="cl-items">
           {list.map((i) => (
             <div key={i.value} className="cl-item">
-              <label className="check" title={i.value}>
-                <input type="checkbox" checked={selected.includes(i.value)} onChange={() => toggle(i.value)} />
+              <label className="check" title={full && !selected.includes(i.value) ? `At most ${maxCompare} can be compared` : i.value}>
+                <input type="checkbox" checked={selected.includes(i.value)} disabled={full && !selected.includes(i.value)} onChange={() => toggle(i.value)} />
                 <span className="cl-url">{i.text}</span>
               </label>
               <button className="only" onClick={() => onSelect([i.value])}>only</button>

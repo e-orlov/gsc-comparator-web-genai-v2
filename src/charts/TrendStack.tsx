@@ -1,8 +1,8 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import type { IVChart } from '@visactor/vchart';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { SERIES, SHARE, TREND_DASH, TREND_OPACITY, TrendChart, isComparison, isRatioChart, isShare, lineLook, plotted, type ChartMetric, type Group } from './TrendChart';
-import { fmtInt, fmtPct } from './theme';
+import { SERIES, SHARE, TREND_DASH, TREND_OPACITY, TrendChart, isComparison, isRatioChart, isShare, isSplit, lineLook, plotted, type ChartMetric, type Group } from './TrendChart';
+import { GROUP_MARKS, fmtInt, fmtPct } from './theme';
 
 interface Props {
   metrics: { id: ChartMetric; title: string; anchor?: string; extra?: JSX.Element }[];
@@ -41,14 +41,15 @@ function Sample({ color, dash, opacity }: { color: string; dash: number[]; opaci
 
 /** Which colour or dash stands for what, shown on every chart. A source can be switched on and off here. */
 function Legend({ groups, hidden, onToggle, current, before, share, trend, onTrend }: { groups: Group[]; hidden: string[]; onToggle: (s: string) => void; current: string; before: string | null; share: boolean; trend: boolean; onTrend: () => void }) {
-  const compare = isComparison(groups);
+  const compare = isComparison(groups); // the lines have names
+  const split = isSplit(groups); // and there are several of them
   const ink = '#1c2330';
   return (
     <div className="legend">
-      {share && !compare && <span className="url-key"><Sample {...lineLook(false, SHARE, 0, false)} />GenAI / Web</span>}
+      {share && !split && <span className="url-key"><Sample {...lineLook(false, SHARE, 0, false)} />GenAI / Web</span>}
       {!share && SERIES.map((s) => (
         <button key={s} className={hidden.includes(s) ? 'off' : ''} aria-pressed={!hidden.includes(s)} onClick={() => onToggle(s)}>
-          <Sample {...lineLook(compare, s, 0, false)} {...(compare ? { color: ink } : {})} />{s}
+          <Sample {...lineLook(split, s, 0, false)} {...(split ? { color: ink } : {})} />{s}
         </button>
       ))}
       <button className={'trend-key' + (trend ? '' : ' off')} aria-pressed={trend} title="A straight line through each line of the current period (least squares)" onClick={onTrend}>
@@ -56,13 +57,13 @@ function Legend({ groups, hidden, onToggle, current, before, share, trend, onTre
       </button>
       {compare && <span className="legend-gap" />}
       {compare && groups.map((g, i) => (
-        <span key={g.name} className="url-key"><i style={{ background: lineLook(true, 'Web', i, false).color }} />{g.name}</span>
+        <span key={g.name} className="url-key">{split && <i style={{ background: GROUP_MARKS[i] }} />}{g.name}</span>
       ))}
       {before && (
         <>
           <span className="legend-gap" />
           <span className="url-key"><Sample color={ink} dash={[0, 0]} opacity={1} />{current}</span>
-          <span className="url-key"><Sample color={ink} dash={compare ? [0, 0] : [5, 4]} opacity={compare ? 0.38 : 0.75} />previous: {before}</span>
+          <span className="url-key"><Sample color={ink} dash={split ? [0, 0] : [5, 4]} opacity={split ? 0.38 : 0.75} />previous: {before}</span>
         </>
       )}
     </div>
@@ -78,6 +79,7 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
   const data = metrics.map((m) => plotted(groups, from, m.id, smoothing, hidden, previous));
   const days = data[0].dates;
   const compare = isComparison(groups);
+  const split = isSplit(groups);
   const span = (d: string[]) => `${d[0]} – ${d[d.length - 1]}`;
   const current = days.length ? span(days) : '';
   const before = data[0].prevDates?.length ? span(data[0].prevDates) : null;
@@ -127,7 +129,7 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
             const value = (old ? g.prev : g.cols)?.[si][hover!.index];
             const y = value === null || value === undefined || !chart ? null : chart.convertValueToPosition(value, { axisIndex: 0 }, true);
             if (typeof y !== 'number') return null;
-            const { color, opacity } = lineLook(compare, s, gi, old);
+            const { color, opacity } = lineLook(split, s, gi, old);
             return <div key={[m.id, gi, s, old].join('|')} className="day-dot" style={{ left: hover!.x, top: hover!.hosts[i].top + y, background: color, opacity }} />;
           }),
         ),
@@ -172,7 +174,7 @@ export function TrendStack({ metrics, badge, resetKey, groups, from, smoothing, 
                     {compare
                       ? rows.map((g, gi) => (
                           <tr key={g.name}>
-                            <td className="name"><div className="item"><Sample {...lineLook(true, 'Web', gi, false)} /><span>{clip(g.name)}</span></div></td>
+                            <td className="name"><div className="item">{split && <i className="group-mark" style={{ background: GROUP_MARKS[gi] }} />}<span>{clip(g.name)}</span></div></td>
                             {sources.map((s, si) => (
                               <td key={s}>
                                 {fmt(g.cols[si][hover.index])}

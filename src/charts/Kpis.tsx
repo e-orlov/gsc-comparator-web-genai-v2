@@ -1,5 +1,5 @@
 import { ratio, type Totals } from '../model/aggregate';
-import { fmtInt, fmtPct } from './theme';
+import { SHADES, fmtInt, fmtPct } from './theme';
 
 /** One compared thing (URL, section, path level or domain), in the colour of its lines in the charts. */
 export interface KpiItem {
@@ -27,21 +27,22 @@ function delta(cur: number | null, prev: number | null | undefined, pct: boolean
 type Delta = ReturnType<typeof delta>;
 const Change = ({ d }: { d: Delta }) => (d ? <span className={d.up >= 0 ? 'up' : 'down'}>{d.text}</span> : null);
 
-const Name = ({ item }: { item: KpiItem }) => (
+/** `color` overrides the group's mark where a whole card is about one source. */
+const Name = ({ item, color = item.color }: { item: KpiItem; color?: string }) => (
   <th scope="row">
     <span className="kpi-name" title={item.name}>
-      <i style={{ background: item.color }} />
+      {color && <i style={{ background: color }} />}
       <span>{item.name}</span>
     </span>
   </th>
 );
 
-/** The four click numbers. Compared items get a row each under the total. */
-const CLICKS: { title: string; value: (t: Totals) => number | null; share?: true }[] = [
-  { title: 'Web clicks', value: (t) => t.wc },
-  { title: 'GenAI clicks', value: (t) => t.ac },
-  { title: 'Web − GenAI clicks', value: (t) => t.wc - t.ac },
-  { title: 'GenAI share of clicks', value: (t) => ratio(t.ac, t.wc), share: true },
+/** The four click numbers. Compared items get a row each under the total, in the shade of their line of that source. */
+const CLICKS: { title: string; source: keyof typeof SHADES; value: (t: Totals) => number | null; share?: true }[] = [
+  { title: 'Web clicks', source: 'Web', value: (t) => t.wc },
+  { title: 'GenAI clicks', source: 'GenAI', value: (t) => t.ac },
+  { title: 'Web − GenAI clicks', source: 'Web − GenAI', value: (t) => t.wc - t.ac },
+  { title: 'GenAI share of clicks', source: 'GenAI', value: (t) => ratio(t.ac, t.wc), share: true },
 ];
 
 const NAMES = ['Web', 'GenAI', 'Web − GenAI'];
@@ -74,7 +75,7 @@ export function Kpis({ cur, prev, versus, items }: Props) {
                 <tbody>
                   {items.map((i, n) => (
                     <tr key={n}>
-                      <Name item={i} />
+                      <Name item={i} color={SHADES[c.source][items.length > 1 ? n : 0]} />
                       <td><b>{format(c.value(i.cur))}</b></td>
                       {prev && <td><Change d={change(i.cur, i.prev)} /></td>}
                     </tr>

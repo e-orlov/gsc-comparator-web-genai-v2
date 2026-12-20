@@ -4,8 +4,19 @@ export const COLORS = {
   classic: '#8a94a6',
 };
 
-// one colour per URL when URLs are compared; also the limit of URLs shown at once
-export const URL_COLORS = ['#3b6fb6', '#d9822b', '#2e9e6b', '#c0476d', '#7b5fc0', '#1f9bb5', '#9a7a1e', '#5c6b7a'];
+/** How many pages, sections, levels or domains can be compared at once: more shades of one colour cannot be told apart. */
+export const MAX_LINES = 4;
+
+// A colour always says which source it is. Compared lines are shades of it: the usual colour first, so that one
+// compared line looks like no comparison at all, then a darker, a lighter and a turned shade of the same family.
+export const SHADES = {
+  Web: ['#3b6fb6', '#16345e', '#8db8ea', '#1597c4'],
+  GenAI: ['#d9822b', '#8a4b0b', '#f3bc7a', '#d9481e'],
+  'Web − GenAI': ['#8a94a6', '#3f4858', '#c0c7d3', '#8a7aa6'],
+};
+
+/** Marks a compared line where no source is meant (chips, table rows, the two cards with all sources). */
+export const GROUP_MARKS = ['#6b7587', '#2f3645', '#b3bac6', '#8a7f72'];
 
 export const fmtInt = (v: number | null | undefined) =>
   v === null || v === undefined ? '—' : Math.round(v).toLocaleString('en-US');
